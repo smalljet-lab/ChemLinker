@@ -21,10 +21,18 @@ like a crude spectrum: the document is saved as <ID>_<sample>_side.mnova (..._cr
 boxes ticked) and only the place of that file is stored with the compound, no PDF, no shift report, no
 parameters. The catalogue lists the path under "Undesired side product".
 
+A spectrum of a sample that is still in purification is linked with the box "In purification" ticked. It is
+handled like a crude spectrum: the document is saved as <ID>_<sample>_purif.mnova (..._purif_side.mnova with
+the side-product box ticked too) and only the place of that file is stored with the compound, no PDF, no
+shift report, no parameters. "Crude spectrum" and "In purification" exclude each other; "Undesired side
+product" may be combined with either.
+
 "Paste Structure on Spectrum" puts the registered structure of the linked compound on the current page.
 
 "Compound Library..." lists the compounds of the registry (scrollable, with a search field) and opens the
 MestReNova document saved for the chosen compound, as a document of its own next to the user's spectrum.
+When a compound has several documents they are shown in groups, newest first in each: Pure spectra, Crude
+spectra, In purification, Undesired side products (a group without a document is not shown).
 
 The ID is never guessed: the add-on reads the spectrum title (the comment typed at the spectrometer),
 looks for the number of an ELN experiment the registry knows (e.g. ABC-006) and shows the compounds
@@ -84,6 +92,7 @@ compoundRegistry.dialogUi = function () {
 		'<item><widget class="QLabel" name="lblFolder"><property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property></widget></item>' +
 		'</layout></item>' +
 		'<item><widget class="QCheckBox" name="chkCrude"><property name="text"><string>Crude spectrum (only the document is saved and its path shown in the catalogue: no PDF, no report)</string></property></widget></item>' +
+		'<item><widget class="QCheckBox" name="chkPurif"><property name="text"><string>In purification (only the document is saved: no PDF, no report)</string></property></widget></item>' +
 		'<item><widget class="QCheckBox" name="chkSide"><property name="text"><string>Undesired side product (only the document is saved and its path shown in the catalogue: no PDF, no report)</string></property></widget></item>' +
 		'<item><layout class="QHBoxLayout" name="bottomLayout">' +
 		'<item><widget class="QCheckBox" name="chkAuto"><property name="text"><string>Propose automatically when a spectrum is opened</string></property></widget></item>' +
@@ -326,10 +335,11 @@ compoundRegistry.candidatesOf = function (aResult) {
 };
 
 /** Shows the candidates and the search field. aNote (HTML) replaces the sentence about the experiment found
-	in the title. aCrude, aSide: whether the "Crude spectrum" and the "Undesired side product" box start ticked.
-	Returns the chosen candidate, {search: "typed text"} when the user searched, or null; "crude" and
-	"side_product" of what is returned say whether the boxes were ticked. */
-compoundRegistry.choose = function (aText, aCandidates, aFilesFolder, aNote, aSearchText, aCrude, aSide) {
+	in the title. aCrude, aSide, aPurif: whether the "Crude spectrum", the "Undesired side product" and the
+	"In purification" box start ticked (Crude and In purification exclude each other; Crude wins).
+	Returns the chosen candidate, {search: "typed text"} when the user searched, or null; "crude",
+	"side_product" and "purification" of what is returned say whether the boxes were ticked. */
+compoundRegistry.choose = function (aText, aCandidates, aFilesFolder, aNote, aSearchText, aCrude, aSide, aPurif) {
 	"use strict";
 	var ui = Application.loadUi(compoundRegistry.dialogUi()), w = ui.widgets, i, c, label, chosen = null,
 		shown = Math.min(aCandidates.length, compoundRegistry.maxButtons), refs = [], seen = {};
@@ -396,7 +406,18 @@ compoundRegistry.choose = function (aText, aCandidates, aFilesFolder, aNote, aSe
 	w.lblFolder.text = aFilesFolder ? "Saves to the compound's folder in " + aFilesFolder : "";
 	w.chkAuto.checked = compoundRegistry.autoPropose();
 	w.chkCrude.checked = !!aCrude;
+	w.chkPurif.checked = !!aPurif && !aCrude;
 	w.chkSide.checked = !!aSide;
+	w.chkCrude.toggled.connect(function (aOn) {
+		if (aOn) {
+			w.chkPurif.checked = false;
+		}
+	});
+	w.chkPurif.toggled.connect(function (aOn) {
+		if (aOn) {
+			w.chkCrude.checked = false;
+		}
+	});
 	w.pbCancel.clicked.connect(function () { ui.reject(); });
 
 	compoundRegistry.dialog = ui;
@@ -408,33 +429,36 @@ compoundRegistry.choose = function (aText, aCandidates, aFilesFolder, aNote, aSe
 	settings.setValue(compoundRegistry.autoKey, w.chkAuto.checked ? "true" : "false");
 	if (chosen) {
 		chosen.crude = !!w.chkCrude.checked;
+		chosen.purification = !!w.chkPurif.checked;
 		chosen.side_product = !!w.chkSide.checked;
 	}
 	return chosen;
 };
 
-//! True for a link saved with the document only (no PDF, no report): a crude spectrum or one of an undesired side product.
+//! True for a link saved with the document only (no PDF, no report): a crude spectrum, one in purification or one of an undesired side product.
 compoundRegistry.documentOnly = function (aLink) {
 	"use strict";
-	return !!(aLink && (aLink.crude || aLink.side_product));
+	return !!(aLink && (aLink.crude || aLink.purification || aLink.side_product));
 };
 
-//! "a crude spectrum", "a spectrum of an undesired side product", both, or "" for a full spectrum.
+//! "a crude spectrum", "a spectrum in purification", "a spectrum of an undesired side product", their combinations, or "" for a full spectrum.
 compoundRegistry.kindText = function (aLink) {
 	"use strict";
 	if (!compoundRegistry.documentOnly(aLink)) {
 		return "";
 	}
-	return (aLink.crude ? "a crude spectrum" : "a spectrum") + (aLink.side_product ? " of an undesired side product" : "");
+	return (aLink.crude ? "a crude spectrum" : "a spectrum") + (aLink.side_product ? " of an undesired side product" : "") +
+		(aLink.purification ? " in purification" : "");
 };
 
-/** <compound folder>/<ID>_<sample>.mnova (..._crude.mnova for a crude spectrum, ..._side.mnova for one of an
-	undesired side product, ..._crude_side.mnova for both); never the name of another existing file. */
+/** <compound folder>/<ID>_<sample>.mnova (..._crude.mnova for a crude spectrum, ..._purif.mnova for one in
+	purification, ..._side.mnova for one of an undesired side product, ..._crude_side.mnova for crude and side
+	product, ..._purif_side.mnova for purification and side product); never the name of another existing file. */
 compoundRegistry.targetPath = function (aDoc, aDir, aCandidate) {
 	"use strict";
 	var dir = compoundRegistry.slashes(aDir),
 		stem = aCandidate.full_id + (aCandidate.match.file_label ? "_" + aCandidate.match.file_label : "") + (aCandidate.crude ? "_crude" : "") +
-			(aCandidate.side_product ? "_side" : ""),
+			(aCandidate.purification ? "_purif" : "") + (aCandidate.side_product ? "_side" : ""),
 		path = dir + "/" + stem + ".mnova", n = 1, current = String(aDoc.name || "").replace(/\\/g, "/").toLowerCase();
 	while (File.exists(path) && path.toLowerCase() !== current) {
 		n++;
@@ -464,6 +488,7 @@ compoundRegistry.linkAndSave = function (aDoc, aCandidate, aText) {
 		smiles: aCandidate.smiles,
 		inchikey: aCandidate.inchikey,
 		crude: !!aCandidate.crude,
+		purification: !!aCandidate.purification,
 		side_product: !!aCandidate.side_product,
 		linked_at: new Date().toISOString()
 	};
@@ -497,7 +522,7 @@ compoundRegistry.linkAndSave = function (aDoc, aCandidate, aText) {
 	(then the add-on stays silent unless it has something to propose). */
 compoundRegistry.propose = function (aInteractive) {
 	"use strict";
-	var doc = mainWindow.activeDocument, info, link, answer, candidates, chosen, path, note = "", typed = "", crude = false, side = false, h = compoundRegistry.html;
+	var doc = mainWindow.activeDocument, info, link, answer, candidates, chosen, path, note = "", typed = "", crude = false, side = false, purif = false, h = compoundRegistry.html;
 	if (!doc || !doc.isValid()) {
 		if (aInteractive) { MessageBox.information("Open a spectrum first."); }
 		return "";
@@ -509,12 +534,13 @@ compoundRegistry.propose = function (aInteractive) {
 		}
 		if (MessageBox.question("This document is already linked to " + link.compound_id +
 				(compoundRegistry.documentOnly(link) ? " as " + compoundRegistry.kindText(link) : "") +
-				".\nLink it again (to another compound, or to change the Crude or the Undesired side product box)?",
+				".\nLink it again (to another compound, or to change the Crude, the In purification or the Undesired side product box)?",
 				MessageBox.Yes, MessageBox.No) !== MessageBox.Yes) {
 			return "";
 		}
 		crude = !!link.crude;
 		side = !!link.side_product;
+		purif = !!link.purification;
 	}
 	info = compoundRegistry.documentText(doc);
 	if (!info.count) {
@@ -538,13 +564,14 @@ compoundRegistry.propose = function (aInteractive) {
 		note = "No registered experiment number was found in the title. Search for the experiment number or the compound ID below.";
 	}
 	while (true) {
-		chosen = compoundRegistry.choose(info.text, candidates, answer.result.files_folder, note, typed, crude, side);
+		chosen = compoundRegistry.choose(info.text, candidates, answer.result.files_folder, note, typed, crude, side, purif);
 		if (!chosen) {
 			compoundRegistry.declined[doc.uuid] = true;
 			return "";
 		}
 		crude = !!chosen.crude;
 		side = !!chosen.side_product;
+		purif = !!chosen.purification;
 		if (!chosen.search) {
 			break;
 		}
@@ -877,27 +904,27 @@ compoundRegistry.spectrumKey = function (aItem, aSeen) {
 };
 
 /** Where the linked document aDoc is saved: a document that already lies in the compound's folder keeps its
-	name; any other gets <folder>/<ID>_<sample>.mnova (..._crude.mnova for a crude spectrum, ..._side.mnova for
-	one of an undesired side product). */
+	name; any other gets <folder>/<ID>_<sample>.mnova (..._crude.mnova for a crude spectrum, ..._purif.mnova for
+	one in purification, ..._side.mnova for one of an undesired side product). */
 compoundRegistry.documentPath = function (aDoc, aLink, aFolder) {
 	"use strict";
 	var path = compoundRegistry.slashes(aDoc.name);
 	if (!/\.mnova$/i.test(path) || !File.exists(path) ||
 			path.substring(0, path.lastIndexOf("/")).toLowerCase() !== aFolder.toLowerCase()) {
-		path = compoundRegistry.targetPath(aDoc, aFolder, {core_stereo_id: aLink.core_stereo_id, full_id: aLink.compound_id, crude: !!aLink.crude, side_product: !!aLink.side_product,
+		path = compoundRegistry.targetPath(aDoc, aFolder, {core_stereo_id: aLink.core_stereo_id, full_id: aLink.compound_id, crude: !!aLink.crude, purification: !!aLink.purification, side_product: !!aLink.side_product,
 			match: {file_label: aLink.file_label || String(aLink.sample || "").replace(/[^A-Za-z0-9.+\-]+/g, "_").substring(0, 60)}}).path;
 	}
 	return path;
 };
 
-/** Stores with the compound that the document saved as aPath holds crude spectra or spectra of an undesired
-	side product (aLink.crude, aLink.side_product): per spectrum only what names it and the path, no report,
+/** Stores with the compound that the document saved as aPath holds crude spectra, spectra in purification or spectra of an
+	undesired side product (aLink.crude, aLink.purification, aLink.side_product): per spectrum only what names it and the path, no report,
 	no parameters, no PDF. Returns "" or what went wrong. */
 compoundRegistry.recordCrude = function (aDoc, aLink, aPath) {
 	"use strict";
 	var specs = compoundRegistry.spectra(aDoc), payload = [], seen = {}, i, item, answer;
 	for (i = 0; i < specs.length; i++) {
-		item = {crude: !!aLink.crude, side_product: !!aLink.side_product, sample: aLink.sample || "", mnova_file: aPath, title: "", nucleus: "", dimensions: 1};
+		item = {crude: !!aLink.crude, purification: !!aLink.purification, side_product: !!aLink.side_product, sample: aLink.sample || "", mnova_file: aPath, title: "", nucleus: "", dimensions: 1};
 		try { item.title = String(specs[i].title || ""); } catch (e1) {}
 		try { item.nucleus = String(specs[i].nucleus()); } catch (e2) {}
 		try { item.dimensions = specs[i].dimCount; } catch (e3) {}
@@ -912,7 +939,7 @@ compoundRegistry.recordCrude = function (aDoc, aLink, aPath) {
 	return answer.ok ? "" : (answer.error && answer.error.message ? answer.error.message : "unknown error");
 };
 
-/** Saves the linked active document again as a crude or side-product spectrum: the document and its path in the registry,
+/** Saves the linked active document again as a crude, in-purification or side-product spectrum: the document and its path in the registry,
 	nothing else. Returns {mnova, pdf: "", recorded, crude: true, reports: [], problems: [...]} or null when nothing was saved. */
 compoundRegistry.saveCrude = function (aDoc, aLink) {
 	"use strict";
@@ -1041,7 +1068,7 @@ compoundRegistry.saveToCompound = function () {
 		}
 		text = "Saved as " + compoundRegistry.kindText(link) + " with " + link.compound_id + ":\n" + (result.mnova || "(not saved)") +
 			"\n\nNo PDF and no report are made for " + compoundRegistry.kindText(link) + "; the catalogue shows only this path." +
-			"\nTo save it as a full spectrum, use Link Spectrum to Compound ID again and untick the Crude and the Undesired side product box.";
+			"\nTo save it as a full spectrum, use Link Spectrum to Compound ID again and untick the Crude, the In purification and the Undesired side product box.";
 		if (result.problems.length) {
 			MessageBox.warning(text + "\n\nProblems:\n- " + result.problems.join("\n- "));
 		} else if (mainWindow.hasGui) {
@@ -1308,32 +1335,84 @@ compoundRegistry.chooseFromLibrary = function (aResult, aSearchText) {
 	return chosen;
 };
 
-//! Asks which of several documents of a compound to open. Returns the document or null.
+//! The documents of a compound as groups {kind, title, documents} in the order Pure, Crude, In purification, Undesired side
+//! product; only groups with a document, each keeping the order of aDocs. A document without a known kind counts as pure.
+compoundRegistry.documentGroups = function (aDocs) {
+	"use strict";
+	var order = [["pure", "Pure spectra"], ["crude", "Crude spectra"], ["purification", "In purification"],
+		["side_product", "Undesired side products"]], groups = [], i, j, kind, known, list;
+	for (i = 0; i < order.length; i++) {
+		list = [];
+		for (j = 0; j < aDocs.length; j++) {
+			kind = aDocs[j] && aDocs[j].kind;
+			known = kind === "pure" || kind === "crude" || kind === "purification" || kind === "side_product";
+			if ((known ? kind : "pure") === order[i][0]) {
+				list.push(aDocs[j]);
+			}
+		}
+		if (list.length) {
+			groups.push({kind: order[i][0], title: order[i][1], documents: list});
+		}
+	}
+	return groups;
+};
+
+//! The dialog that asks which document of a compound to open: per group a heading and one button per document.
+compoundRegistry.documentsUi = function (aCompound, aGroups) {
+	"use strict";
+	var g, d, rows = "", count = 0;
+	for (g = 0; g < aGroups.length; g++) {
+		count += aGroups[g].documents.length;
+		rows += '<item><widget class="QLabel" name="head' + g + '"><property name="text"><string>' +
+			compoundRegistry.xml("<b>" + compoundRegistry.html(aGroups[g].title) + "</b>") + '</string></property>' +
+			'<property name="textFormat"><enum>Qt::RichText</enum></property></widget></item>';
+		for (d = 0; d < aGroups[g].documents.length; d++) {
+			rows += '<item><widget class="QPushButton" name="doc' + g + '_' + d + '"><property name="text"><string>' +
+				compoundRegistry.xml(aGroups[g].documents[d].name) + '</string></property>' +
+				'<property name="autoDefault"><bool>false</bool></property></widget></item>';
+		}
+	}
+	return '<?xml version="1.0" encoding="UTF-8"?><ui version="4.0"><class>Dialog</class><widget class="QDialog" name="Dialog">' +
+		'<property name="geometry"><rect><x>0</x><y>0</y><width>560</width><height>480</height></rect></property>' +
+		'<property name="windowTitle"><string>' + compoundRegistry.xml("NMR documents of " + aCompound.core_stereo_id) + '</string></property>' +
+		'<layout class="QVBoxLayout" name="mainLayout">' +
+		'<item><widget class="QLabel" name="lblIntro"><property name="text"><string>' +
+		compoundRegistry.xml(count + " documents are saved for this compound (newest first in each group). Which one?") + '</string></property></widget></item>' +
+		'<item><widget class="QScrollArea" name="scroll"><property name="widgetResizable"><bool>true</bool></property>' +
+		'<property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>' +
+		'<widget class="QWidget" name="inner"><layout class="QVBoxLayout" name="innerLayout">' + rows +
+		'<item><spacer name="vs"><property name="orientation"><enum>Qt::Vertical</enum></property></spacer></item>' +
+		'</layout></widget></widget></item>' +
+		'<item><layout class="QHBoxLayout" name="bottomLayout">' +
+		'<item><spacer name="sp"><property name="orientation"><enum>Qt::Horizontal</enum></property></spacer></item>' +
+		'<item><widget class="QPushButton" name="pbCancel"><property name="text"><string>Back</string></property><property name="autoDefault"><bool>false</bool></property></widget></item>' +
+		'</layout></item>' +
+		'</layout></widget><resources/><connections/></ui>';
+};
+
+//! Asks which of several documents of a compound to open, grouped by kind. Returns the document or null.
 compoundRegistry.chooseDocument = function (aCompound) {
 	"use strict";
-	var docs = aCompound.documents, ui, w, i, chosen = null;
+	var docs = aCompound.documents, groups, ui, w, g, d, chosen = null;
+
+	function pick(aDoc) {
+		return function () {
+			chosen = aDoc;
+			ui.accept();
+		};
+	}
 	if (docs.length === 1) {
 		return docs[0];
 	}
-	ui = Application.loadUi('<?xml version="1.0" encoding="UTF-8"?><ui version="4.0"><class>Dialog</class><widget class="QDialog" name="Dialog">' +
-		'<property name="windowTitle"><string>NMR documents of ' + compoundRegistry.xml(aCompound.core_stereo_id) + '</string></property>' +
-		'<layout class="QVBoxLayout" name="mainLayout">' +
-		'<item><widget class="QLabel" name="lblIntro"><property name="text"><string>' + docs.length + ' documents are saved for this compound (newest first). Which one?</string></property></widget></item>' +
-		'<item><widget class="QComboBox" name="cbDoc"><property name="minimumSize"><size><width>460</width><height>0</height></size></property></widget></item>' +
-		'<item><layout class="QHBoxLayout" name="bottomLayout">' +
-		'<item><spacer name="sp"><property name="orientation"><enum>Qt::Horizontal</enum></property></spacer></item>' +
-		'<item><widget class="QPushButton" name="pbOpen"><property name="text"><string>Open</string></property><property name="default"><bool>true</bool></property></widget></item>' +
-		'<item><widget class="QPushButton" name="pbCancel"><property name="text"><string>Back</string></property></widget></item>' +
-		'</layout></item>' +
-		'</layout></widget><resources/><connections/></ui>');
+	groups = compoundRegistry.documentGroups(docs);
+	ui = Application.loadUi(compoundRegistry.documentsUi(aCompound, groups));
 	w = ui.widgets;
-	for (i = 0; i < docs.length; i++) {
-		w.cbDoc.addItem(docs[i].name + "   (" + String(docs[i].modified).substring(0, 10) + ")");
+	for (g = 0; g < groups.length; g++) {
+		for (d = 0; d < groups[g].documents.length; d++) {
+			w["doc" + g + "_" + d].text = groups[g].documents[d].name + "   (" + String(groups[g].documents[d].modified).substring(0, 10) + ")";
+			w["doc" + g + "_" + d].clicked.connect(pick(groups[g].documents[d]));
+		}
 	}
-	w.pbOpen.clicked.connect(function () {
-		chosen = docs[w.cbDoc.currentIndex];
-		ui.accept();
-	});
 	w.pbCancel.clicked.connect(function () { ui.reject(); });
 	compoundRegistry.dialog = ui;
 	try {
@@ -1418,6 +1497,7 @@ compoundRegistry.showLink = function () {
 		"\nExperiment: " + link.experiment + ", product " + link.product_index +
 		"\nSample: " + link.sample +
 		(link.crude ? "\nCrude spectrum: yes" : "") +
+		(link.purification ? "\nIn purification: yes" : "") +
 		(link.side_product ? "\nUndesired side product: yes" : "") +
 		"\nLinked: " + link.linked_at +
 		"\nFile: " + doc.name);

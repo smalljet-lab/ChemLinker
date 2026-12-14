@@ -249,6 +249,12 @@ run the update and reload the extension.
    product, tick **Undesired side product** below it: the document is saved
    as `<ID>_<sample>_side.mnova`, also without PDF and report, and the
    catalogue lists its path under **Undesired side product**.
+   For a sample that is still in purification, tick **In purification**: the
+   document is saved as `<ID>_<sample>_purif.mnova`, also without PDF and
+   report. It cannot be combined with **Crude spectrum**, but with
+   **Undesired side product**. In **Compound Library...** the documents of a
+   compound are grouped as **Pure spectra**, **Crude spectra**, **In
+   purification** and **Undesired side products**.
 7. To register many old experiments at once, export the experiment list from
    the ELN as a CSV file and use the **Import** view. **Check only (creates
    nothing)** shows what would happen first.

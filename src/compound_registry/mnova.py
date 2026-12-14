@@ -76,7 +76,7 @@ from typing import Any, Iterable, Sequence
 from . import __version__
 from .errors import RegistryError
 
-__all__ = ["find_experiments", "file_label", "propose", "search", "library", "record", "folder",
+__all__ = ["find_experiments", "file_label", "propose", "search", "library", "kind_from_name", "record", "folder",
            "install", "uninstall", "status", "find_mestrenova", "check_addon_version", "main",
            "ADDON_FILES", "mnova_scripts_dir"]
 
@@ -370,6 +370,64 @@ def search(query: str, *, text: str = "", home: str | None = None,
             svc.close()
 
 
+_KIND_ORDER = ("side_product", "crude", "purification", "pure")
+_NAME_TOKENS = {"crude": "crude", "purif": "purification", "side": "side_product"}
+
+
+def kind_from_name(name: str) -> str:
+    """``"pure"``, ``"crude"``, ``"purification"`` or ``"side_product"`` for
+    a document that no registry record names, from the ending the add-on gives
+    the file (``_crude``, ``_purif``, ``_side``, then maybe ``_2``). Never
+    raises."""
+    try:
+        text = str(name)
+        if text.lower().endswith(".mnova"):
+            text = text[:-len(".mnova")]
+        text = re.sub(r"_[0-9]+$", "", text)
+        found = set()
+        parts = text.split("_")
+        for token in reversed(parts[1:]):
+            kind = _NAME_TOKENS.get(token.lower())
+            if kind is None:
+                break
+            found.add(kind)
+        for kind in _KIND_ORDER[:-1]:
+            if kind in found:
+                return kind
+    except Exception:
+        pass
+    return "pure"
+
+
+def _document_marks(svc: Any, core_stereo_id: str) -> dict[str, set[str]]:
+    """The kinds of the recorded spectra of a compound, by lower-case file name
+    of their ``mnova_file``."""
+    reader = getattr(svc.repo, "get_spectra", None)
+    if reader is None:
+        return {}
+    marks: dict[str, set[str]] = {}
+    for record in reader(core_stereo_id=core_stereo_id):
+        data = record.get("data")
+        if not isinstance(data, dict):
+            continue
+        path = data.get("mnova_file")
+        if not isinstance(path, str) or not path.strip():
+            continue
+        name = path.replace("\\", "/").rsplit("/", 1)[-1].strip().lower()
+        kind = ("side_product" if data.get("side_product") is True
+                else "crude" if data.get("crude") is True
+                else "purification" if data.get("purification") is True else "pure")
+        marks.setdefault(name, set()).add(kind)
+    return marks
+
+
+def _document_kind(name: str, marks: dict[str, set[str]]) -> str:
+    kinds = marks.get(name.lower())
+    if kinds:
+        return next(k for k in _KIND_ORDER if k in kinds)
+    return kind_from_name(name)
+
+
 def library(query: str = "", *, home: str | None = None, image_dir: str | Path | None = None,
             image_size: tuple[int, int] = (220, 150), service: Any = None) -> dict[str, Any]:
     """The compounds of the registry with the MestReNova documents saved in
@@ -381,7 +439,11 @@ def library(query: str = "", *, home: str | None = None, image_dir: str | Path |
     ``experiments`` (their ELN numbers), ``name``, ``formula``, ``smiles``,
     ``image`` (PNG in ``image_dir``, or null), ``folder`` and ``documents``:
     the ``.mnova`` files lying directly in the folder, newest first, each
-    ``{"name", "path", "modified"}``.
+    ``{"name", "path", "modified", "kind"}``. ``kind`` is ``"pure"``,
+    ``"crude"``, ``"purification"`` or ``"side_product"``: taken from the
+    marks of the spectra recorded for the compound that name the file (a
+    side product wins over crude, crude over in purification), and for a
+    document no record names from its file name (see :func:`kind_from_name`).
 
     ``query`` narrows the list: every word of it must be part of the ID, a
     batch ID, an experiment number, the name or the formula (spaces, ``-``,
@@ -435,8 +497,10 @@ def library(query: str = "", *, home: str | None = None, image_dir: str | Path |
             where = files_mod.compound_folder(svc.config.files_dir, cs)
             if where is not None and where.is_dir():
                 listed, _, _ = files_mod.list_files(where)
+                marks = _document_marks(svc, cs)
                 documents = [{"name": f["name"], "path": str(where / f["name"]),
-                              "modified": f["modified"]}
+                              "modified": f["modified"],
+                              "kind": _document_kind(f["name"], marks)}
                              for f in listed if f["name"].lower().endswith(".mnova")]
                 documents.sort(key=lambda d: d["modified"], reverse=True)
             compounds.append({"core_stereo_id": cs, "ids": ids, "experiments": experiments,

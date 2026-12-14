@@ -17,8 +17,10 @@ A spectrum the chemist marked as crude (``"crude": true``, the "Crude" box of
 the add-on) is recorded with its ``.mnova`` document only: no report, no
 parameters and no PDF are stored, and the catalogue shows just the path.
 The same holds for a spectrum of an undesired side product
-(``"side_product": true``, the "Undesired side product" box); both marks may
-be set on one spectrum.
+(``"side_product": true``, the "Undesired side product" box) and for one that
+is in purification (``"purification": true``, the "In purification" box). The
+side-product mark may be combined with either of the other two, but a spectrum
+cannot be both crude and in purification.
 """
 
 from __future__ import annotations
@@ -42,9 +44,10 @@ TEXT_FIELDS: dict[str, int] = {
 #: What a report was made from: the multiplets (shift, multiplicity, J,
 #: integral) or, without multiplets, the picked peaks (shifts only).
 REPORT_KINDS = ("multiplets", "peaks")
-#: What is never stored for a crude spectrum (``"crude": true``) or one of an
-#: undesired side product (``"side_product": true``): only where its document
-#: lies is recorded, no report, no parameters, no PDF.
+#: What is never stored for a crude spectrum (``"crude": true``), one in
+#: purification (``"purification": true``) or one of an undesired side product
+#: (``"side_product": true``): only where its document lies is recorded, no
+#: report, no parameters, no PDF.
 CRUDE_DROPPED = ("report", "report_html", "report_kind", "pdf_file", "parameters")
 _MAX_PARAMETERS = 200
 _MAX_PARAMETER_NAME = 100
@@ -92,8 +95,8 @@ def clean_spectrum(raw: Any) -> tuple[str, dict[str, Any]]:
     """``(spectrum_key, data)`` for one spectrum sent by the add-on.
 
     Unknown fields are dropped. ``report`` is derived from ``report_html``
-    when only the HTML is given. With ``"crude": true`` or
-    ``"side_product": true`` the fields of :data:`CRUDE_DROPPED` are left out. ``invalid_argument`` for anything that is
+    when only the HTML is given. With ``"crude": true``,
+    ``"purification": true`` or ``"side_product": true`` the fields of :data:`CRUDE_DROPPED` are left out. ``invalid_argument`` for anything that is
     not an object, a field of the wrong type or over its limit.
     """
     if not isinstance(raw, dict):
@@ -143,7 +146,7 @@ def clean_spectrum(raw: Any) -> tuple[str, dict[str, Any]]:
         if cleaned:
             data["parameters"] = cleaned
 
-    for mark in ("crude", "side_product"):
+    for mark in ("crude", "purification", "side_product"):
         value = raw.get(mark)
         if value is not None and not isinstance(value, bool):
             raise _invalid(f"{mark} of a spectrum must be true or false, got {value!r}.")
@@ -151,6 +154,8 @@ def clean_spectrum(raw: Any) -> tuple[str, dict[str, Any]]:
             data[mark] = True
             for field in CRUDE_DROPPED:
                 data.pop(field, None)
+    if data.get("crude") and data.get("purification"):
+        raise _invalid("A spectrum cannot be both crude and in purification.")
 
     key = raw.get("key")
     if key is not None and (not isinstance(key, str) or len(key) > _MAX_KEY):

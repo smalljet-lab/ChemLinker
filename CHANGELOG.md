@@ -5,6 +5,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
+## [Unreleased]
+
+### Added
+
+- **"In purification" box in the MestReNova add-on.** The dialog that links a
+  spectrum to a compound ID has a new box **In purification**, between
+  **Crude spectrum** and **Undesired side product**. Like a crude spectrum,
+  such a document is saved as `<ID>_<sample>_purif.mnova` and only the place
+  of that file is stored with the compound: no PDF, no shift report and no
+  parameters. **Crude spectrum** and **In purification** exclude each other;
+  **Undesired side product** can be combined with either. The command-line
+  listing of spectra says "in purification" for such a spectrum.
+- **Compound Library: documents grouped by kind.** When a compound has
+  several documents, MestReNova's **Compound Library...** shows them in the
+  groups **Pure spectra**, **Crude spectra**, **In purification** and
+  **Undesired side products** (empty groups are hidden), newest first in each
+  group.
+
 ## [0.12.2] - 2026-11-26
 
 ### Fixed

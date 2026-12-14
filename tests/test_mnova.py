@@ -899,3 +899,228 @@ def test_addon_has_the_library_action():
     mui = (addon / "compoundRegistry.mui").read_text(encoding="utf-8")
     assert "MnUi.compoundRegistry.compoundRegistryLibrary" in qs
     assert mui.count('<addaction name="compoundRegistryLibrary"/>') == 2
+
+
+# --------------------------------------------------------------------------- in purification
+
+def test_a_spectrum_in_purification_keeps_only_where_its_document_is():
+    from compound_registry.spectra import clean_spectrum
+
+    key, data = clean_spectrum(_spectrum(purification=True, report_kind="multiplets"))
+    assert key == "user.011.1.fid | 1H | 1D"
+    assert data["purification"] is True and data["mnova_file"] == "C:/nmr/a.mnova"
+    assert "crude" not in data and "side_product" not in data
+    assert not {"report", "report_html", "report_kind", "pdf_file", "parameters"} & set(data)
+    assert "purification" not in clean_spectrum(_spectrum(purification=False))[1]
+    assert "purification" not in clean_spectrum(_spectrum(purification=None))[1]
+    assert "purification" not in clean_spectrum(_spectrum())[1]
+    both = clean_spectrum(_spectrum(side_product=True, purification=True))[1]
+    assert both["side_product"] is True and both["purification"] is True
+    assert both["mnova_file"] == "C:/nmr/a.mnova" and "report" not in both
+
+
+@pytest.mark.parametrize("bad", [
+    {"purification": "yes"}, {"purification": 1}, {"purification": 0}, {"purification": []},
+    {"crude": True, "purification": True},
+    {"crude": True, "purification": True, "side_product": True}])
+def test_a_malformed_purification_mark_is_refused(bad):
+    from compound_registry.errors import RegistryError
+    from compound_registry.spectra import clean_spectrum
+
+    with pytest.raises(RegistryError) as info:
+        clean_spectrum(_spectrum(**bad))
+    assert info.value.code == "invalid_argument"
+
+
+def test_crude_false_and_purification_true_is_fine():
+    from compound_registry.spectra import clean_spectrum
+
+    data = clean_spectrum(_spectrum(crude=False, purification=True))[1]
+    assert data["purification"] is True and "crude" not in data
+
+
+def test_a_spectrum_in_purification_is_recorded_and_stored(home):
+    with RegistryService.open(home) as svc:
+        assert svc.record_spectra("000001_01_001", [_spectrum(purification=True)])["changed"] == 1
+        stored = svc.spectra("000001_01_001")["spectra"][0]["data"]
+    assert stored["purification"] is True and stored["mnova_file"] == "C:/nmr/a.mnova"
+    assert "report" not in stored and "pdf_file" not in stored
+
+
+def test_record_refuses_a_crude_spectrum_in_purification_without_storing(home):
+    from compound_registry.errors import RegistryError
+
+    with RegistryService.open(home) as svc:
+        with pytest.raises(RegistryError) as info:
+            svc.record_spectra("000001_01_001", [_spectrum(crude=True, purification=True)])
+        assert info.value.code == "invalid_argument"
+        assert svc.spectra()["spectra"] == []
+
+
+@pytest.mark.parametrize("marks, text", [
+    ({"crude": True}, "  crude spectrum (document only)"),
+    ({"purification": True}, "  spectrum in purification (document only)"),
+    ({"side_product": True}, "  spectrum of an undesired side product (document only)"),
+    ({"side_product": True, "purification": True},
+     "  spectrum of an undesired side product in purification (document only)"),
+    ({"side_product": True, "crude": True},
+     "  crude spectrum of an undesired side product (document only)"),
+])
+def test_cli_listing_describes_a_document_only_spectrum(home, capsys, marks, text):
+    from compound_registry import cli
+
+    with RegistryService.open(home) as svc:
+        svc.record_spectra("000001_01_001", [_spectrum(**marks)])
+    capsys.readouterr()
+    assert cli.main(["--home", str(home), "spectra", "000001_01"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert text in lines
+    assert not any("1H NMR (500 MHz" in line for line in lines)
+
+
+def test_cli_listing_of_a_full_spectrum_prints_its_report(home, capsys):
+    from compound_registry import cli
+
+    with RegistryService.open(home) as svc:
+        svc.record_spectra("000001_01_001", [_spectrum()])
+    capsys.readouterr()
+    assert cli.main(["--home", str(home), "spectra", "000001_01"]) == 0
+    out = capsys.readouterr().out
+    assert "(document only)" not in out and "1H NMR (500 MHz, CDCl3)" in out
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("000042_01_001_FC2.mnova", "pure"),
+    ("000042_01_001_FC1_crude.mnova", "crude"),
+    ("X_FC1_crude_2.mnova", "crude"),
+    ("X_FC1_purif.MNOVA", "purification"),
+    ("X_FC1_purif_side.mnova", "side_product"),
+    ("X_FC1_crude_side_3.mnova", "side_product"),
+    ("X_FC1_crude_side.mnova", "side_product"),
+    ("X_FC1_side.mnova", "side_product"),
+    ("X_FC1_purif_2.mnova", "purification"),
+    ("X_FC1_CRUDE.Mnova", "crude"),
+    ("X_FC1_Purif_Side.mnova", "side_product"),
+    ("X_purification.mnova", "pure"),
+    ("X_crudeish.mnova", "pure"),
+    ("crude.mnova", "pure"),
+    ("new.MNOVA", "pure"),
+    ("X_crude_FC1.mnova", "pure"),
+    ("crude", "pure"),
+    ("X_FC1_crude", "crude"),
+    ("", "pure"),
+    (".mnova", "pure"),
+    ("_", "pure"),
+    ("2.mnova", "pure"),
+])
+def test_kind_from_name(name, kind):
+    assert mnova.kind_from_name(name) == kind
+
+
+@pytest.mark.parametrize("name", ["", " ", ".", "..", "_2", "__2", "a b", "ü_crude.mnova", "\n_crude",
+                                  "_crude.mnova", "x" * 5000])
+def test_kind_from_name_never_raises(name):
+    assert mnova.kind_from_name(name) in {"pure", "crude", "purification", "side_product"}
+
+
+def _kinds(result, index=0):
+    return {d["name"]: d["kind"] for d in result["compounds"][index]["documents"]}
+
+
+def _folder(home):
+    folder = home / "compounds" / "000001_01"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _record(home, folder, key, name=None, path=None, **marks):
+    """Records one spectrum of batch 000001_01_001 whose document is `name` in the folder."""
+    data = _spectrum(title=f"user.{key}.1.fid", mnova_file=path or str(folder / name), **marks)
+    with RegistryService.open(home) as svc:
+        svc.record_spectra("000001_01_001", [data])
+
+
+def test_library_documents_all_have_a_kind(home, tmp_path):
+    folder = _folder(home)
+    for name in ("a.mnova", "a_crude.mnova", "a_purif.mnova", "a_side.mnova"):
+        (folder / name).write_bytes(b"x")
+    result = mnova.library(home=str(home), image_dir=tmp_path / "img")
+    assert _kinds(result) == {"a.mnova": "pure", "a_crude.mnova": "crude",
+                              "a_purif.mnova": "purification", "a_side.mnova": "side_product"}
+    assert all("kind" in d for c in result["compounds"] for d in c["documents"])
+    assert result["compounds"][1]["documents"] == []
+
+
+def test_library_kind_comes_from_the_registry_records(home, tmp_path):
+    folder = _folder(home)
+    names = {"plain.mnova": {}, "c.mnova": {"crude": True}, "p.mnova": {"purification": True},
+             "s.mnova": {"side_product": True}, "cs.mnova": {"crude": True, "side_product": True},
+             "ps.mnova": {"purification": True, "side_product": True},
+             "nosuffix.mnova": {"crude": True}, "_crude.mnova": {}}
+    for number, (name, marks) in enumerate(names.items()):
+        (folder / name).write_bytes(b"x")
+        _record(home, folder, str(number + 1), name, **marks)
+    kinds = _kinds(mnova.library(home=str(home), image_dir=tmp_path / "img"))
+    assert kinds == {"plain.mnova": "pure", "c.mnova": "crude", "p.mnova": "purification",
+                     "s.mnova": "side_product", "cs.mnova": "side_product",
+                     "ps.mnova": "side_product", "nosuffix.mnova": "crude", "_crude.mnova": "pure"}
+
+
+def test_library_record_names_the_document_whatever_the_case_or_the_slashes(home, tmp_path):
+    folder = _folder(home)
+    (folder / "Sample_A.mnova").write_bytes(b"x")
+    (folder / "Sample_B.mnova").write_bytes(b"x")
+    _record(home, folder, "1", path="C:\\data\\somewhere\\sAMPLE_a.MNOVA", purification=True)
+    _record(home, folder, "2", path=str(folder / "sample_b.mnova").replace("/", "\\"), crude=True)
+    kinds = _kinds(mnova.library(home=str(home), image_dir=tmp_path / "img"))
+    assert kinds == {"Sample_A.mnova": "purification", "Sample_B.mnova": "crude"}
+
+
+def test_library_falls_back_on_the_file_name_when_no_record_names_the_document(home, tmp_path):
+    folder = _folder(home)
+    for name in ("a_crude.mnova", "b_purif_2.mnova", "c_side.mnova", "d.mnova", "recorded_crude.mnova"):
+        (folder / name).write_bytes(b"x")
+    _record(home, folder, "1", "other.mnova", crude=True)         # another file: decides nothing here
+    _record(home, folder, "2", "recorded_crude.mnova")            # a record without marks: pure
+    kinds = _kinds(mnova.library(home=str(home), image_dir=tmp_path / "img"))
+    assert kinds == {"a_crude.mnova": "crude", "b_purif_2.mnova": "purification",
+                     "c_side.mnova": "side_product", "d.mnova": "pure",
+                     "recorded_crude.mnova": "pure"}            # the record wins over the name
+
+
+@pytest.mark.parametrize("several, kind", [
+    ([{}, {"purification": True}], "purification"),
+    ([{"purification": True}, {"crude": True}], "crude"),
+    ([{"crude": True}, {"side_product": True}], "side_product"),
+    ([{}, {"purification": True}, {"crude": True}, {"side_product": True}], "side_product"),
+    ([{"side_product": True}, {}], "side_product"),
+    ([{}, {}], "pure"),
+])
+def test_library_precedence_when_several_records_name_one_document(home, tmp_path, several, kind):
+    folder = _folder(home)
+    (folder / "shared.mnova").write_bytes(b"x")
+    for number, marks in enumerate(several):
+        _record(home, folder, str(number + 1), "shared.mnova", **marks)
+    assert _kinds(mnova.library(home=str(home), image_dir=tmp_path / "img")) == {"shared.mnova": kind}
+
+
+def test_library_documents_stay_newest_first_and_the_library_stays_read_only(home, tmp_path):
+    import os
+
+    folder = _folder(home)
+    for number, name in enumerate(("old_crude.mnova", "mid.mnova", "new_purif.mnova")):
+        (folder / name).write_bytes(b"x")
+        os.utime(folder / name, (1_600_000_000 + number * 1000,) * 2)
+    _record(home, folder, "1", "mid.mnova", side_product=True)
+    with RegistryService.open(home) as svc:
+        before = svc.spectra()["spectra"]
+        stats = svc.doctor()["stats"]
+    journal = (home / "issued-ids.jsonl").read_bytes()
+    listing = sorted(str(p.relative_to(home)) for p in (home / "compounds").rglob("*"))
+    docs = mnova.library(home=str(home), image_dir=tmp_path / "img")["compounds"][0]["documents"]
+    assert [(d["name"], d["kind"]) for d in docs] == [
+        ("new_purif.mnova", "purification"), ("mid.mnova", "side_product"), ("old_crude.mnova", "crude")]
+    with RegistryService.open(home) as svc:
+        assert svc.spectra()["spectra"] == before and svc.doctor()["stats"] == stats
+    assert (home / "issued-ids.jsonl").read_bytes() == journal
+    assert sorted(str(p.relative_to(home)) for p in (home / "compounds").rglob("*")) == listing
