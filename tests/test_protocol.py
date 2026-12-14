@@ -365,7 +365,8 @@ def test_constants_are_consistent():
                                  "si_overview", "si_entry", "set_si_entry", "export_si",
                                  "compound_files", "read_pdf", "set_reaction", "route",
                                  "set_limiting", "recognition_status", "recognize",
-                                 "describe_structures", "reaction_to_chemdraw"}
+                                 "describe_structures", "reaction_to_chemdraw",
+                                 "nmr_index", "set_nmr_settings"}
     assert "files_folder" in protocol.PING_RESULT_KEYS
     assert protocol.YIELD_KINDS == ("isolated", "analytical")
     assert 1 <= protocol.DEFAULT_YIELD_PAGE_SIZE <= protocol.MAX_YIELD_PAGE_SIZE
@@ -842,3 +843,24 @@ def test_export_si_reader():
     rejected(si("export_si"))
     rejected(si("export_si", format="pdf"))
     rejected(si("export_si", format="latex", open="yes"))
+
+
+def test_nmr_readers():
+    assert parse_request(si("nmr_index")).params == {"scan": False}
+    assert parse_request(si("nmr_index", scan=True)).params == {"scan": True}
+    rejected(si("nmr_index", scan="yes"))
+    rejected(si("nmr_index", x=1))
+    assert parse_request(si("set_nmr_settings", acronym=" abc ")).params == {
+        "changes": {"acronym": "ABC"}}
+    assert parse_request(si("set_nmr_settings", acronym=None)).params == {
+        "changes": {"acronym": None}}
+    assert parse_request(si("set_nmr_settings", folders=["N:\\a", '"C:\\b"', " "])).params == {
+        "changes": {"folders": ["N:\\a", "C:\\b"]}}
+    assert parse_request(si("set_nmr_settings", folders=["\\\\srv\\share\\x"])).params
+    rejected(si("set_nmr_settings"))
+    rejected(si("set_nmr_settings", acronym="1ABC"))
+    rejected(si("set_nmr_settings", acronym="P" * 11))
+    rejected(si("set_nmr_settings", folders=["relative\\path"]))
+    rejected(si("set_nmr_settings", folders="N:\\a"))
+    rejected(si("set_nmr_settings", folders=["N:\\a\nb"]))
+    rejected(si("set_nmr_settings", folders=["N:\\a"] * (protocol.MAX_NMR_FOLDERS + 1)))

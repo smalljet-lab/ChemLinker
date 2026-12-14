@@ -459,6 +459,14 @@ def _op_export_si(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[
     return svc.export_si(params["format"], open=params["open"])
 
 
+def _op_nmr_index(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.nmr_index(scan=params["scan"])
+
+
+def _op_set_nmr_settings(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.set_nmr_settings(params["changes"])
+
+
 _OPERATIONS = {"ping": _op_ping, "analyze": _op_analyze, "register": _op_register,
                "retire": _op_retire, "find": _op_find, "compounds": _op_compounds,
                "set_name": _op_set_name, "generate_name": _op_generate_name,
@@ -469,7 +477,8 @@ _OPERATIONS = {"ping": _op_ping, "analyze": _op_analyze, "register": _op_registe
                "set_reaction": _op_set_reaction, "route": _op_route,
                "set_limiting": _op_set_limiting,
                "si_overview": _op_si_overview, "si_entry": _op_si_entry,
-               "set_si_entry": _op_set_si_entry, "export_si": _op_export_si}
+               "set_si_entry": _op_set_si_entry, "export_si": _op_export_si,
+               "nmr_index": _op_nmr_index, "set_nmr_settings": _op_set_nmr_settings}
 
 
 def _capture_operation(op: str, params: dict[str, Any]) -> dict[str, Any]:

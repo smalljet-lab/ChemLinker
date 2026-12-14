@@ -106,6 +106,8 @@ import { PublicationController } from "./publication";
 import { buildPublicationView } from "./publication-view";
 import { SiController, SiVariantController, selectedRefs, refsWith, type SiVariantState } from "./si";
 import { buildSiView } from "./si-view";
+import { NmrController } from "./nmr";
+import { buildNmrView } from "./nmr-view";
 import { EXTENSION_VERSION } from "../shared/site";
 import {
   BOM,
@@ -135,6 +137,8 @@ export interface CompoundsPageDeps {
   downloadText?: (fileName: string, text: string, mimeType: string) => void;
   /** Timer for the debounce of the yields filter; returns a cancel function. */
   schedule?: (fn: () => void, ms: number) => () => void;
+  /** Timer of the NMR scan polling (default: `schedule`); returns a cancel function. */
+  nmrSchedule?: (fn: () => void, ms: number) => () => void;
   /** Blob URLs of the PDF viewer; default `URL.createObjectURL` / `revokeObjectURL` of the page. */
   objectUrls?: ObjectUrls;
   /** The PDF viewer; default `PdfViewer` built on `objectUrls`. */
@@ -170,7 +174,7 @@ export interface CompoundsPageHandle {
   destroy(): void;
 }
 
-export type PageView = "compounds" | "yields" | "publication" | "si" | "import";
+export type PageView = "compounds" | "yields" | "publication" | "si" | "nmr" | "import";
 
 export const YIELDS_FILTER_DEBOUNCE_MS = 300;
 export const YIELDS_CSV_NAME = "yields.csv";
@@ -409,13 +413,19 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-si" },
     text: "SI",
   });
+  const nmrTab = el("button", {
+    class: "view-btn",
+    key: "view-nmr",
+    attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-nmr" },
+    text: "NMR",
+  });
   const importTab = el("button", {
     class: "view-btn",
     key: "view-import",
     attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-import" },
     text: "Import",
   });
-  const viewSwitch = el("nav", { class: "view-switch", attrs: { "aria-label": "View" } }, compoundsTab, yieldsTab, publicationTab, siTab, importTab);
+  const viewSwitch = el("nav", { class: "view-switch", attrs: { "aria-label": "View" } }, compoundsTab, yieldsTab, publicationTab, siTab, nmrTab, importTab);
 
   // ---------------------------------------------------------------- import view
   const importer = new ImportController(
@@ -456,6 +466,16 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
   });
   /** The spectrum choice of the variants whose spectra are shown. */
   const siVariants = new SiVariantController(controller.client, { onChange: () => render(), announce });
+
+  // ---------------------------------------------------------------- NMR view
+  const nmr = new NmrController(controller.client, { onChange: () => render(), announce }, deps.nmrSchedule ?? schedule);
+  const nmrView = buildNmrView({
+    el,
+    controller: nmr,
+    copyText,
+    announce,
+    showCompound: (id) => showCompound(id),
+  });
 
   // ---------------------------------------------------------------- yields view
   const yieldsFilter = el("input", {
@@ -525,7 +545,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
 
   const compoundsView = el("div", { class: "compounds-view", attrs: { id: "view-compounds" } }, searchSection, resultsSection);
 
-  root.replaceChildren(header, viewSwitch, el("main", null, compoundsView, yieldsSection, publicationView.section, siView.section, importView.section), statusLine);
+  root.replaceChildren(header, viewSwitch, el("main", null, compoundsView, yieldsSection, publicationView.section, siView.section, nmrView.section, importView.section), statusLine);
 
   // ---------------------------------------------------------------- editor
   let editor: StructureEditor | null = null;
@@ -645,17 +665,21 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     yieldsSection.hidden = next !== "yields";
     publicationView.section.hidden = next !== "publication";
     siView.section.hidden = next !== "si";
+    nmrView.section.hidden = next !== "nmr";
     importView.section.hidden = next !== "import";
     compoundsTab.setAttribute("aria-pressed", String(next === "compounds"));
     yieldsTab.setAttribute("aria-pressed", String(next === "yields"));
     publicationTab.setAttribute("aria-pressed", String(next === "publication"));
     siTab.setAttribute("aria-pressed", String(next === "si"));
+    nmrTab.setAttribute("aria-pressed", String(next === "nmr"));
     importTab.setAttribute("aria-pressed", String(next === "import"));
     // Every visit to the table shows what the registry holds now.
     if (next === "yields" && yields.state.loading === null) yields.load(currentYieldsFilter());
     // Every visit shows what the registry holds now.
     if (next === "publication") publication.load();
     if (next === "si") si.load();
+    // The scan was started when the page opened; a visit only refreshes (no new scan).
+    if (next === "nmr") nmr.refresh();
     render();
   }
   compoundsTab.addEventListener("click", () => {
@@ -669,6 +693,9 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
   });
   siTab.addEventListener("click", () => {
     if (view !== "si") showView("si");
+  });
+  nmrTab.addEventListener("click", () => {
+    if (view !== "nmr") showView("nmr");
   });
   // Opening the import changes nothing and opens no tab.
   importTab.addEventListener("click", () => {
@@ -1807,6 +1834,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     renderYields();
     publicationView.render();
     siView.render();
+    nmrView.render();
     importView.render();
     const requested = names.takeFocusKey();
     // A starting-material choice whose save ended: focused again only when the focus was lost (it was disabled meanwhile).
@@ -1825,6 +1853,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
 
   // Object URLs of PDFs live until the page is left.
   const onLeave = (): void => {
+    nmr.dispose();
     importer.abandon();
     pdfTask?.load.cancel();
     pdfTask = null;
@@ -1834,6 +1863,8 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
 
   render();
   controller.start();
+  // Every opening of the library asks the host to look for new NMR datasets (the first scan of a folder takes long).
+  nmr.start();
 
   return {
     controller,

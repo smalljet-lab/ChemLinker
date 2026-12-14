@@ -137,6 +137,13 @@ describe("constants mirrored from src/compound_registry/protocol.py", () => {
         "MAX_PUBLICATION_PAGE_SIZE",
         "MAX_SI_LABEL",
         "MAX_SI_SPECTRA",
+        "MAX_NMR_FOLDERS",
+        "MAX_NMR_FOLDER_TEXT",
+        "MAX_NMR_ROWS",
+        "MAX_NMR_TITLE",
+        "NMR_CODE_DIGITS",
+        "NMR_INDEX_FILENAME",
+        "NMR_POLL_MS",
         "SI_FOLDER_NAME",
         "SI_LABEL_PREFIX",
         "SI_RAC_SUFFIX",
@@ -173,6 +180,13 @@ describe("constants mirrored from src/compound_registry/protocol.py", () => {
     const pyMasses = Object.fromEntries([...masses![1]!.matchAll(/"([A-Za-z]+)": ([\d.]+)/g)].map((m) => [m[1]!, Number(m[2])]));
     expect(pyMasses).toEqual(protocol.ION_ELEMENT_MASSES);
     expect(Number(/^ELECTRON_MASS = ([\d.]+)/m.exec(python)![1])).toBe(protocol.ELECTRON_MASS);
+  });
+
+  it("raw NMR: scan states and the acronym pattern are the same on both sides", () => {
+    expect(tuple("NMR_SCAN_STATES")).toEqual([...protocol.NMR_SCAN_STATES]);
+    const pattern = /^NMR_ACRONYM_PATTERN = r"([^"]*)"/m.exec(python);
+    expect(pattern).not.toBeNull();
+    expect(protocol.NMR_ACRONYM_PATTERN.source).toBe(pattern![1]!.replaceAll("/", "\\/"));
   });
 
   it("SI (supporting information) tuples are the same on both sides", () => {

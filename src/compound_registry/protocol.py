@@ -966,6 +966,123 @@ the user has open are never touched. Problems with them, the folder or a file
 are reported in ``warnings``, never raised. ``open`` asks the system to open
 the folder. The extension waits :data:`EXPORT_SI_TIMEOUT_S` (+60 s) for it.
 
+Raw NMR data (Bruker)
+---------------------
+The registry keeps an index of the Bruker datasets in some NMR folders (the
+group spectrometers' folders and the user's own) and shows, in the NMR tab of
+the catalogue, which dataset belongs to which ELN experiment: "chem.048" is
+measured for "ABC-017" because a title the user typed on the spectrometer
+reads "Nummer ABC-017-FC2-A1-8". Implementation: ``nmr_index.py``.
+
+Layout read. A folder of the settings holds dataset folders (``chem.048``,
+``group500_.4000``, any name); a dataset holds experiment folders (all
+digits: ``1``, ``2``, ...) that contain ``acqus``; an experiment holds
+processing folders ``pdata/<digits>/`` with a ``title`` file. Read per
+experiment: every ``pdata/*/title`` (the text the user typed) and from
+``acqus`` the parameters ``USERA1``..``USERA5`` (free text, usually empty),
+``NUC1``, ``PULPROG``, ``EXP``, ``SOLVENT`` and ``DATE`` (seconds since 1970,
+shown as local time); the experiment is 2D when ``acqu2s`` exists. Nothing
+else is read (never ``fid``, ``ser``, ``1r``...).
+
+Code rule. The ELN code is the user's acronym (:data:`NMR_ACRONYM_PATTERN`,
+stored upper case), a HYPHEN, then digits: ``ABC-017``, ``abc-17``,
+``ABC-0017`` all give ``ABC-017`` (the number written with at least
+:data:`NMR_CODE_DIGITS` digits). Without the hyphen ("ABC017", "ABC 017") it
+is not a code. The acronym must not follow a letter or digit ("XABC-1" is no
+code) and the digits end at the first non-digit ("ABC-017-FC2-A1-8" ->
+ABC-017). Case is ignored. Texts are searched in this order: experiments by
+number, in each its titles by processing number, then USERA1..5; one dataset
+gives each distinct code once, in the order found. Datasets without a code
+are never shown.
+
+Read once. A dataset folder that has been read is recorded in the index file
+``<registry home>/`` :data:`NMR_INDEX_FILENAME` (SQLite) with every text and
+parameter above, and when it was read. A scan lists each folder (cheap; the
+listing gives each dataset folder's modified time) and reads, newest
+(modified time) first, the names it has not recorded and the recorded ones
+that are still YOUNG: read before :data:`NMR_EMPTY_GRACE_H` hours had passed
+since the folder's current modified time (a measurement may still add
+experiments: 1H first, 13C later). A re-read replaces the dataset's records;
+if it fails, the old records stay. A dataset read at least
+:data:`NMR_EMPTY_GRACE_H` hours after its folder was last modified is final
+and NEVER read again (datasets are not changed after measurement), unless its
+folder's modified time changes (an experiment folder was added). Because the raw texts are kept,
+changing the acronym needs no new reading. Not recorded, so tried again at the
+next scan: a dataset that could not be read (network error), and a folder
+without any experiment that has ``acqus`` when it is younger than
+:data:`NMR_EMPTY_GRACE_H` hours (a measurement just starting). The index
+survives restarts; deleting the file only means the next scan reads
+everything again.
+
+Scan. ``nmr_index`` with ``"scan": true`` starts a scan unless one is running
+or nothing is set (no acronym or no folder). The scan runs in its own Python
+process (``python -m compound_registry.nmr_index scan --home <home>``),
+started outside the browser's job object like ``open_outside_job`` (so it is
+not killed when the browser closes the host), without a window and without
+the host's stdin/stdout. Only one scan runs at a time: it claims the index
+file; a claim whose heartbeat is older than :data:`NMR_SCAN_STALE_S` seconds
+counts as dead. Progress is committed at least every
+:data:`NMR_COMMIT_EVERY` datasets, so a killed scan loses little and the next
+one continues. An unreachable folder (drive not mounted) is reported for that
+folder and the others are scanned. The page asks ``nmr_index`` with
+``"scan": true`` once each time it opens, then ``nmr_index`` without scan
+every :data:`NMR_POLL_MS` ms while a scan runs. The CLI does the same in the
+foreground: ``compound-registry nmr scan`` / ``nmr list`` / ``nmr set``.
+
+Settings (stored in the index file, not in config.toml): ``acronym`` (null
+until set; ``suggested_acronym`` is the most frequent letter prefix of the
+registry's experiment codes, for the page to pre-fill) and ``folders``
+(absolute paths, at most :data:`MAX_NMR_FOLDERS`, each at most
+:data:`MAX_NMR_FOLDER_TEXT` characters, duplicates (case-insensitive, after
+normalising) dropped, order kept; empty by default). A folder removed from
+the settings is hidden, its records are kept.
+
+Operations::
+
+    nmr_index {"scan"?: bool (default false)}            -> NmrIndex
+    set_nmr_settings {"acronym"?: text|null,             # at least one key;
+                      "folders"?: [text, ...]}           #   a key left out is kept
+                                                         -> NmrIndex
+
+    NmrIndex = {"settings": {"acronym": text|null, "suggested_acronym": text|null,
+                             "folders": [text, ...]},
+                "scan": NmrScan,
+                "rows": [NmrRow, ...],      # by code number, then acquired, then dataset
+                "warnings": [text, ...]}
+
+    NmrScan = {"state": one of NMR_SCAN_STATES,
+               "started_now": bool,          # this request started it
+               "started_at": text|null,      # ISO local time of the running / last scan
+               "finished_at": text|null,     # end of the last scan that finished
+               "folders": [{"path": text,    # as in the settings, same order
+                            "reachable": bool|null,     # at the last listing; null: never listed
+                            "datasets": int,            # recorded (read) dataset folders
+                            "pending": int|null,        # left to read in the running scan
+                            "checked_at": text|null,    # last complete listing + reading
+                            "error": text|null}, ...],
+               "error": text|null}           # why the last scan stopped early
+
+    NmrRow = {"code": text,                  # "ABC-017"
+              "folder": text,                # the settings folder it lies in
+              "dataset": text,               # "chem.048"
+              "path": text,                  # full path of the dataset folder
+              "acquired": text|null,         # earliest DATE of its experiments, ISO local
+              "title": text,                 # the LINE of text the code was found in (<= MAX_NMR_TITLE)
+              "experiments": [{"expno": int, "nucleus": text|null, "dimensions": 1|2,
+                               "pulse_program": text|null, "experiment": text|null,
+                               "solvent": text|null, "acquired": text|null,
+                               "title": text|null}, ...],      # by expno
+              "batches": [{"full_id": text, "core_stereo_id": text,
+                           "name": text|null}, ...]}  # active batches whose ELN
+                                                      # experiment code is this code
+                                                      # (case ignored), by full ID
+
+``set_nmr_settings``: ``acronym`` must match :data:`NMR_ACRONYM_PATTERN`
+(null or blank: unset); ``folders`` items must be absolute paths
+(``C:\\...``, ``N:\\...``, ``\\\\server\\share\\...``) without control
+characters (``invalid_argument`` otherwise). ``rows`` hold at most
+:data:`MAX_NMR_ROWS` rows (a warning says when more exist).
+
 Which registry
 --------------
 The host NEVER creates a registry: a new, empty one would issue IDs that
@@ -1015,6 +1132,9 @@ __all__ = [
     "SI_FORMATS", "SI_FILE_KINDS", "SI_LINE_KEYS", "SI_PROCEDURE_SOURCES", "SI_MISSING_LABELS",
     "SI_LABEL_PREFIX", "SI_RAC_SUFFIX", "SI_FOLDER_NAME", "MAX_SI_LABEL", "MAX_SI_SPECTRA",
     "EXPORT_SI_TIMEOUT_S", "IR_METHOD_TEXT",
+    "NMR_INDEX_FILENAME", "NMR_ACRONYM_PATTERN", "NMR_CODE_DIGITS", "NMR_EMPTY_GRACE_H",
+    "NMR_SCAN_STALE_S", "NMR_COMMIT_EVERY", "NMR_POLL_MS", "NMR_SCAN_STATES", "MAX_NMR_FOLDERS",
+    "MAX_NMR_FOLDER_TEXT", "MAX_NMR_TITLE", "MAX_NMR_ROWS",
     "CAPTURE_OPS", "MAX_IMAGE_BASE64_CHARS", "MIN_IMAGE_SIDE", "MAX_IMAGE_SIDE",
     "RECOGNITION_MODES", "RECOGNITION_STATES", "RECOGNIZE_TIMEOUT_S",
     "MAX_RECOGNITION_MOLECULES", "MOLECULE_WARNING_CODES", "STRUCTURE_WARNING_CODES",
@@ -1065,6 +1185,7 @@ OPS = ("ping", "analyze", "register", "retire", "find", "compounds", "set_name",
        "generate_name", "set_yield", "yields", "compound_files", "read_pdf",
        "set_reaction", "route", "set_limiting", "publication", "set_publication", "publications",
        "si_overview", "si_entry", "set_si_entry", "export_si",
+       "nmr_index", "set_nmr_settings",
        "recognition_status", "recognize", "describe_structures", "reaction_to_chemdraw")
 
 #: The operations of "Capture reaction". The host serves them WITHOUT a
@@ -1247,6 +1368,27 @@ MAX_SI_SPECTRA = 20
 EXPORT_SI_TIMEOUT_S = 600
 #: Written in the IR line: "IR (ATR): ..." (the publication data has no IR method).
 IR_METHOD_TEXT = "ATR"
+
+# ---------------------------------------------------------------- raw NMR data (see "Raw NMR data")
+#: The index of read Bruker datasets and the NMR settings, in the registry home folder.
+NMR_INDEX_FILENAME = "nmr_index.sqlite"
+#: An acronym: a letter, then letters or digits, 1 to 10 characters in all.
+NMR_ACRONYM_PATTERN = r"^[A-Za-z][A-Za-z0-9]{0,9}$"
+#: A code's number is written with at least this many digits (ABC-17 -> ABC-017).
+NMR_CODE_DIGITS = 3
+#: A folder without any experiment younger than this is tried again at the next scan.
+NMR_EMPTY_GRACE_H = 24
+#: A running scan whose heartbeat is older than this is taken as dead.
+NMR_SCAN_STALE_S = 120
+#: A scan commits what it read at least this often (datasets).
+NMR_COMMIT_EVERY = 50
+#: The page asks for progress this often while a scan runs.
+NMR_POLL_MS = 3000
+NMR_SCAN_STATES = ("idle", "running")
+MAX_NMR_FOLDERS = 20
+MAX_NMR_FOLDER_TEXT = 1000
+MAX_NMR_TITLE = 500
+MAX_NMR_ROWS = 5000
 
 #: ``source`` of a stored name: typed by the user, or generated by the local
 #: ChemDraw.
@@ -1655,6 +1797,53 @@ def _params_export_si(p: _Params) -> dict[str, Any]:
     if fmt not in SI_FORMATS:
         raise p.fail(f"'format' must be one of {', '.join(SI_FORMATS)}.")
     return {"format": fmt, "open": p.flag("open", default=False)}
+
+
+def _params_nmr_index(p: _Params) -> dict[str, Any]:
+    return {"scan": p.flag("scan", default=False)}
+
+
+_WINDOWS_ABSOLUTE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)")
+
+
+def _params_set_nmr_settings(p: _Params) -> dict[str, Any]:
+    """``changes`` holds only the keys that were sent (acronym None: unset)."""
+    changes: dict[str, Any] = {}
+    p.seen.update(("acronym", "folders"))
+    if "acronym" in p.raw:
+        acronym = p.raw["acronym"]
+        if acronym is not None:
+            if not isinstance(acronym, str):
+                raise p.fail("'acronym' must be text or null.")
+            acronym = acronym.strip()
+            if not acronym:
+                acronym = None
+            elif not re.match(NMR_ACRONYM_PATTERN, acronym):
+                raise p.fail("'acronym' must be a letter followed by letters or digits, "
+                             "at most 10 characters (e.g. ABC).")
+            else:
+                acronym = acronym.upper()
+        changes["acronym"] = acronym
+    if "folders" in p.raw:
+        folders = p.raw["folders"]
+        if not isinstance(folders, list) or len(folders) > MAX_NMR_FOLDERS:
+            raise p.fail(f"'folders' must be a list of at most {MAX_NMR_FOLDERS} folder paths.")
+        cleaned: list[str] = []
+        for item in folders:
+            if not isinstance(item, str) or len(item) > MAX_NMR_FOLDER_TEXT \
+                    or _has_control(item, False):
+                raise p.fail("Each item of 'folders' must be one line of text "
+                             f"of at most {MAX_NMR_FOLDER_TEXT} characters.")
+            path = item.strip().strip('"').strip()
+            if not path:
+                continue
+            if not _WINDOWS_ABSOLUTE.match(path):
+                raise p.fail(f"'{path}' is not an absolute folder path (like N:\\data\\nmr).")
+            cleaned.append(path)
+        changes["folders"] = cleaned
+    if not changes:
+        raise p.fail("set_nmr_settings needs 'acronym' or 'folders'.")
+    return {"changes": changes}
 
 
 def _params_compound_files(p: _Params) -> dict[str, Any]:
@@ -2068,6 +2257,8 @@ _PARAM_READERS = {
     "si_entry": _params_si_entry,
     "set_si_entry": _params_set_si_entry,
     "export_si": _params_export_si,
+    "nmr_index": _params_nmr_index,
+    "set_nmr_settings": _params_set_nmr_settings,
     "compound_files": _params_compound_files,
     "read_pdf": _params_read_pdf,
     "set_reaction": _params_set_reaction,

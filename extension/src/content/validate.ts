@@ -53,6 +53,7 @@ import {
   type YieldRow,
   type YieldsResult,
 } from "../shared/protocol";
+import { isNmrIndexResult } from "../shared/nmr-guards";
 import { isExportSiResult, isSetSiEntryResult, isSiEntryResult, isSiOverviewResult } from "../shared/si-guards";
 import { isPublicationState, isPublicationsResult, isSetPublicationResult, readPublicationHolder } from "../shared/publication-guards";
 
@@ -691,6 +692,9 @@ export function isResultOf<K extends Op>(op: K, value: unknown, protocolVersion:
       return isSetSiEntryResult(value);
     case "export_si":
       return isExportSiResult(value);
+    case "nmr_index":
+    case "set_nmr_settings":
+      return isNmrIndexResult(value);
     default:
       return false;
   }

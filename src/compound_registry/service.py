@@ -439,8 +439,13 @@ class RegistryService:
     def __init__(self, config: Config, repo: RegistryRepository | None = None, *,
                  name_asker: Callable[[str], Any] | None = None,
                  opener: Callable[[str], Any] | None = None,
-                 local_clock: Callable[[], datetime] | None = None):
+                 local_clock: Callable[[], datetime] | None = None,
+                 nmr_scan_starter: Callable[[Path], Any] | None = None):
         self.config = config
+        # Starts the NMR scan process for a registry home (nmr_index.
+        # start_scan_process by default); tests inject a fake, they must never
+        # start a real process.
+        self.nmr_scan_starter = nmr_scan_starter
         # Hands a molfile to the naming program for generate_name (see
         # naming.generate's ``ask``); None means the installed ChemDraw.
         self.name_asker = name_asker
@@ -2765,6 +2770,100 @@ class RegistryService:
                                 opener=self._open_route_file, clock=self.local_clock)
 
     # ------------------------------------------------------------------ export / backup
+    # ------------------------------------------------------------------ raw NMR data
+    def _nmr_db(self, **kwargs: Any) -> Any:
+        from . import nmr_index
+
+        return nmr_index.NmrIndexDb.for_home(self.config.home, **kwargs)
+
+    def _suggested_acronym(self) -> str | None:
+        """The most frequent letter prefix ("ABC" of "ABC-017") of the experiment codes."""
+        counts: dict[str, int] = {}
+        for b in self.repo.iter_batches(include_retired=True):
+            m = re.match(r"^\s*([A-Za-z]+)-\d", b.experiment_code or "")
+            if m and re.match(protocol.NMR_ACRONYM_PATTERN, m.group(1)):
+                counts[m.group(1).upper()] = counts.get(m.group(1).upper(), 0) + 1
+        if not counts:
+            return None
+        return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+
+    def _nmr_batches(self) -> dict[str, list[dict[str, Any]]]:
+        names = self._names()
+        by_code: dict[str, list[dict[str, Any]]] = {}
+        for b in self.repo.iter_batches(include_retired=False):
+            if not b.experiment_code:
+                continue
+            name = names.get(b.core_stereo_id)
+            by_code.setdefault(b.experiment_code.strip().upper(), []).append(
+                {"full_id": b.full_id, "core_stereo_id": b.core_stereo_id,
+                 "name": name.text if name is not None else None})
+        return by_code
+
+    def _nmr_document(self, db: Any, started_now: bool = False,
+                      extra_warnings: Iterable[str] = ()) -> dict[str, Any]:
+        settings = db.settings()
+        rows, warnings = db.build_rows(settings["folders"], settings["acronym"])
+        if rows:
+            linked = self._nmr_batches()
+            for row in rows:
+                row["batches"] = sorted(linked.get(row["code"].upper(), []),
+                                        key=lambda x: x["full_id"])
+        scan = db.scan_json(settings["folders"])
+        if started_now:
+            scan["started_now"] = True
+            scan["state"] = "running"
+        return {"settings": {"acronym": settings["acronym"],
+                             "suggested_acronym": self._suggested_acronym(),
+                             "folders": list(settings["folders"])},
+                "scan": scan, "rows": rows, "warnings": list(extra_warnings) + warnings}
+
+    def nmr_index(self, scan: bool = False) -> dict[str, Any]:
+        """The ``NmrIndex`` document (protocol.py, "Raw NMR data (Bruker)").
+        ``scan`` starts a scan in a process of its own unless one is running
+        or no acronym or folder is set. Reading the index never touches the
+        NMR folders. A scan that cannot be started is a warning, not an error."""
+        from . import nmr_index
+
+        with self._nmr_db() as db:
+            started_now = False
+            warnings: list[str] = []
+            settings = db.settings()
+            if scan and settings["acronym"] and settings["folders"] and not db.is_running():
+                starter = self.nmr_scan_starter or nmr_index.start_scan_process
+                db.mark_requested()
+                try:
+                    starter(Path(self.config.home))
+                    started_now = True
+                except Exception as exc:  # noqa: BLE001 - not scanning is never an error
+                    db.clear_requested()
+                    warnings.append(f"The NMR scan could not be started ({_os_reason(exc)}).")
+            return self._nmr_document(db, started_now, warnings)
+
+    def set_nmr_settings(self, changes: dict[str, Any]) -> dict[str, Any]:
+        """Store ``changes`` (``acronym`` and / or ``folders``, validated by the
+        protocol; keys left out are kept) and return the ``NmrIndex`` document.
+        Nothing is scanned; records of a folder taken out are kept."""
+        if not isinstance(changes, dict) or not changes or not set(changes) <= {"acronym", "folders"}:
+            raise _invalid("set_nmr_settings needs 'acronym' or 'folders'.")
+        with self._nmr_db() as db:
+            db.set_settings(changes)
+            return self._nmr_document(db)
+
+    def nmr_scan_now(self, progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+        """Scan in THIS process (the CLI) under the same claim rules; returns
+        ``{"claimed", "datasets_read", "datasets_recorded", "read_errors",
+        "retried", "folders_unreachable", "error", "seconds"}``. ``invalid_argument``
+        when no acronym or folder is set."""
+        with self._nmr_db() as db:
+            settings = db.settings()
+            if not settings["acronym"] or not settings["folders"]:
+                raise _invalid("Set the acronym and at least one NMR folder first "
+                               "(compound-registry nmr set --acronym ABC --folder N:\\...).")
+            result = db.run_scan(progress=progress)
+            data = dataclasses.asdict(result)
+            data.pop("folders", None)
+            return data
+
     def export(self, fmt: str, destination: Path | str, include_retired: bool = True) -> dict[str, Any]:
         """Export every batch to ``destination`` as ``csv`` or ``sdf``."""
         if fmt not in EXPORT_FORMATS:

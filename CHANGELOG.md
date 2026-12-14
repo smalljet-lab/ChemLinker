@@ -5,6 +5,42 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
+## [0.16.0] - 2026-12-14
+
+### Added
+
+- **Raw NMR data: which Bruker dataset belongs to which experiment.** A new
+  **NMR** view in the catalogue lists the Bruker datasets of your NMR
+  folders (the spectrometers' data folders and your own) together with the
+  ELN experiment they were measured for. The experiment is found from the
+  text typed on the spectrometer: a title such as "Nummer ABC-017-FC2-A1-8"
+  belongs to ABC-017. The code must be your acronym, a hyphen and the number
+  ("ABC017" without the hyphen is not read as a code). Datasets without a
+  code are not shown. Each row shows the dataset, its spectra (1H, 13C, 2D),
+  the folder, the solvent, the measuring date, the title, the compounds of
+  that experiment (click to open one) and a **Copy path** button. A search
+  box filters the table.
+- **The folders are checked each time the catalogue opens.** The check runs
+  in the background, in a program of its own, so the page stays usable and
+  closing the browser does not stop it. Each dataset is read once and then
+  remembered in `nmr_index.sqlite` next to the registry, also after a
+  restart; later checks only read new datasets and take seconds. A dataset
+  younger than a day is read again at each check, so a 13C measured later
+  into the same dataset still appears. A folder that cannot be reached (for
+  example a network drive away from work) is reported, and the others are
+  still read.
+- **Command line:** `compound-registry nmr set --acronym ABC --folder PATH`
+  (repeat `--folder`), `nmr scan` and `nmr list`.
+
+### Upgrading from 0.15.1
+
+- Run `update.cmd`, install `chemlinker-0.16.0-firefox.xpi` (or the Chrome
+  package) and restart the browser.
+- Open the **NMR** view, enter your ELN acronym and your NMR folders (one per
+  line) and press **Save**. The first check reads every dataset of the
+  folders once: on a network drive with thousands of datasets this takes
+  tens of minutes, in the background.
+
 ## [0.15.1] - 2026-12-14
 
 ### Changed

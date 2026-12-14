@@ -120,6 +120,8 @@ export type Op =
   | "si_entry"
   | "set_si_entry"
   | "export_si"
+  | "nmr_index"
+  | "set_nmr_settings"
   | "recognition_status"
   | "recognize"
   | "describe_structures"
@@ -871,11 +873,118 @@ export interface ParamsByOp {
   si_entry: SiEntryParams;
   set_si_entry: SetSiEntryParams;
   export_si: ExportSiParams;
+  nmr_index: NmrIndexParams;
+  set_nmr_settings: SetNmrSettingsParams;
   recognition_status: RecognitionStatusParams;
   recognize: RecognizeParams;
   describe_structures: DescribeStructuresParams;
   reaction_to_chemdraw: ReactionToChemdrawParams;
 }
+
+// ------------------------------------------------------------------ raw NMR data (Bruker)
+// Contract: protocol.py, "Raw NMR data (Bruker)"; nmr_index.py. Keep both in step.
+
+export const NMR_INDEX_FILENAME = "nmr_index.sqlite";
+export const NMR_ACRONYM_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,9}$/;
+export const NMR_CODE_DIGITS = 3;
+/** The page asks `nmr_index` (without scan) this often while a scan runs. */
+export const NMR_POLL_MS = 3000;
+export const NMR_SCAN_STATES = ["idle", "running"] as const;
+export type NmrScanState = (typeof NMR_SCAN_STATES)[number];
+export const MAX_NMR_FOLDERS = 20;
+export const MAX_NMR_FOLDER_TEXT = 1000;
+export const MAX_NMR_TITLE = 500;
+export const MAX_NMR_ROWS = 5000;
+
+export interface NmrSettings {
+  /** Upper case; null until set. */
+  acronym: string | null;
+  /** Most frequent letter prefix of the registry's experiment codes, to pre-fill. */
+  suggested_acronym: string | null;
+  /** Absolute paths, in the user's order. */
+  folders: string[];
+}
+
+export interface NmrScanFolder {
+  /** As in the settings, same order. */
+  path: string;
+  /** At the last listing; null: never listed. */
+  reachable: boolean | null;
+  /** Dataset folders recorded (read). */
+  datasets: number;
+  /** Left to read in the running scan. */
+  pending: number | null;
+  /** Last complete listing + reading, ISO local time. */
+  checked_at: string | null;
+  error: string | null;
+}
+
+export interface NmrScan {
+  state: NmrScanState;
+  /** This request started it. */
+  started_now: boolean;
+  started_at: string | null;
+  finished_at: string | null;
+  folders: NmrScanFolder[];
+  /** Why the last scan stopped early. */
+  error: string | null;
+}
+
+export interface NmrExperiment {
+  expno: number;
+  nucleus: string | null;
+  dimensions: 1 | 2;
+  pulse_program: string | null;
+  experiment: string | null;
+  solvent: string | null;
+  acquired: string | null;
+  title: string | null;
+}
+
+export interface NmrBatchRef {
+  full_id: string;
+  core_stereo_id: string;
+  name: string | null;
+}
+
+export interface NmrRow {
+  /** "ABC-017" */
+  code: string;
+  /** The settings folder it lies in. */
+  folder: string;
+  /** "chem.048" */
+  dataset: string;
+  /** Full path of the dataset folder. */
+  path: string;
+  /** Earliest acquisition of its experiments, ISO local time. */
+  acquired: string | null;
+  /** The line of text the code was found in (a title may have many lines). */
+  title: string;
+  /** By expno. */
+  experiments: NmrExperiment[];
+  /** Active batches whose ELN experiment code is this code, by full ID. */
+  batches: NmrBatchRef[];
+}
+
+export interface NmrIndexParams {
+  /** Start a scan unless one runs or nothing is set. Default false. */
+  scan?: boolean;
+}
+export interface NmrIndexResult {
+  settings: NmrSettings;
+  scan: NmrScan;
+  /** By code number, then acquired, then dataset. */
+  rows: NmrRow[];
+  warnings: string[];
+}
+
+/** At least one key; a key left out is kept. */
+export interface SetNmrSettingsParams {
+  /** Null or blank: unset. */
+  acronym?: string | null;
+  folders?: string[];
+}
+export type SetNmrSettingsResult = NmrIndexResult;
 
 // ------------------------------------------------------------------ results
 
@@ -1516,6 +1625,8 @@ export interface ResultByOp {
   si_entry: SiEntryResult;
   set_si_entry: SetSiEntryResult;
   export_si: ExportSiResult;
+  nmr_index: NmrIndexResult;
+  set_nmr_settings: SetNmrSettingsResult;
   recognition_status: RecognitionStatusResult;
   recognize: RecognizeResult;
   describe_structures: DescribeStructuresResult;
@@ -1608,6 +1719,7 @@ export interface OpenCompoundsRequest {
 export const PAGE_OPS: readonly Op[] = [
   "ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting",
   "publications", "si_overview", "si_entry", "set_si_entry", "export_si",
+  "nmr_index", "set_nmr_settings",
 ];
 
 /**

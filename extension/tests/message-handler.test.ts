@@ -33,6 +33,7 @@ const ALL_OPS = Object.keys({
   recognition_status: 0, recognize: 0, describe_structures: 0, reaction_to_chemdraw: 0,
   publication: 0, set_publication: 0, publications: 0,
   si_overview: 0, si_entry: 0, set_si_entry: 0, export_si: 0,
+  nmr_index: 0, set_nmr_settings: 0,
 } satisfies Record<Op, 0>);
 
 function setup(reply: BackgroundReply = OK, over: Partial<MessageHandlerDeps> = {}) {
@@ -100,7 +101,7 @@ describe("background message handler: the site's content script", () => {
 
 describe("background message handler: the compounds page", () => {
   it("serves exactly ping, find, compounds, set_name, generate_name, yields, compound_files, read_pdf, route, set_limiting and publications to the page", () => {
-    expect([...PAGE_OPS]).toEqual(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting", "publications", "si_overview", "si_entry", "set_si_entry", "export_si"]);
+    expect([...PAGE_OPS]).toEqual(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting", "publications", "si_overview", "si_entry", "set_si_entry", "export_si", "nmr_index", "set_nmr_settings"]);
   });
 
   it.each(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting", "publications"])("accepts op %s from the page", async (op) => {
@@ -307,7 +308,7 @@ describe("background message handler: the capture page and the popup", () => {
   });
 
   it("the supporting-information operations are for the compounds page only", async () => {
-    for (const op of ["si_overview", "si_entry", "set_si_entry", "export_si"] as const) {
+    for (const op of ["si_overview", "si_entry", "set_si_entry", "export_si", "nmr_index", "set_nmr_settings"] as const) {
       expect(PAGE_OPS).toContain(op);
       expect(SITE_OPS).not.toContain(op);
       expect(CAPTURE_OPS as readonly string[]).not.toContain(op);

@@ -48,7 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from . import install_host
+from . import install_host, protocol
 from .errors import RegistryError, SlotConflictError
 from .models import MODE_OVERRIDES
 from .protocol import MATCH_MODES, MAX_PRODUCT_INDEX, SI_FORMATS
@@ -838,6 +838,100 @@ def cmd_si_list(ctx: Context) -> int:
             f"{e['experiment_code'] or e['experiment_ref']:<14s} missing: {missing}")
     out(f"Folder: {overview['folder']}")
     _print_warnings(overview["warnings"])
+    return 0
+
+
+def _nmr_settings_lines(doc: dict) -> None:
+    settings = doc["settings"]
+    out(f"Acronym: {settings['acronym'] or '(not set)'}"
+        + (f"   (registry suggests {settings['suggested_acronym']})"
+           if not settings["acronym"] and settings["suggested_acronym"] else ""))
+    folders = {f["path"]: f for f in doc["scan"]["folders"]}
+    if not settings["folders"]:
+        out("Folders: (none)")
+    for path in settings["folders"]:
+        f = folders.get(path, {})
+        state = ("not listed yet" if f.get("reachable") is None
+                 else "reachable" if f["reachable"] else "NOT reachable")
+        out(f"Folder: {path}  [{f.get('datasets', 0)} datasets recorded, {state}]"
+            + (f" - {f['error']}" if f.get("error") else ""))
+
+
+def cmd_nmr_set(ctx: Context) -> int:
+    """Set the NMR acronym and folders (the index itself is not touched)."""
+    a = ctx.args
+    changes: dict[str, Any] = {}
+    if a.clear_acronym:
+        changes["acronym"] = None
+    elif a.acronym is not None:
+        changes["acronym"] = a.acronym
+    if a.clear_folders:
+        changes["folders"] = []
+    elif a.folder:
+        changes["folders"] = list(a.folder)
+    if not changes:
+        raise RegistryError("Give --acronym, --folder (repeatable), --clear-acronym "
+                            "or --clear-folders.", code="invalid_argument")
+    changes = protocol.parse_request({"id": 1, "v": protocol.PROTOCOL_VERSION,
+                                      "op": "set_nmr_settings",
+                                      "params": changes}).params["changes"]
+    with ctx.service() as svc:
+        doc = svc.set_nmr_settings(changes)
+    if ctx.json:
+        emit_json(doc)
+        return 0
+    _nmr_settings_lines(doc)
+    return 0
+
+
+def cmd_nmr_scan(ctx: Context) -> int:
+    """Read the NMR dataset folders that are not recorded yet, in the foreground."""
+    def progress(message: str) -> None:
+        if not ctx.json:
+            err(message)
+
+    with ctx.service() as svc:
+        result = svc.nmr_scan_now(progress=progress)
+    if ctx.json:
+        emit_json(result)
+    elif not result["claimed"]:
+        out("Another NMR scan is running (its claim is younger than "
+            f"{protocol.NMR_SCAN_STALE_S} s); nothing was done.")
+    else:
+        out(f"NMR scan done in {result['seconds']:.1f} s: {result['datasets_read']} folder(s) "
+            f"opened, {result['datasets_recorded']} dataset(s) recorded, "
+            f"{result['read_errors']} read error(s), {result['retried']} young empty folder(s) "
+            f"left for later, {result['folders_unreachable']} unreachable folder(s).")
+        if result["error"]:
+            out(f"Stopped early: {result['error']}")
+    if not result["claimed"]:
+        return 1
+    return 1 if result["error"] else 0
+
+
+def cmd_nmr_list(ctx: Context) -> int:
+    """List the datasets that belong to an ELN experiment code."""
+    with ctx.service() as svc:
+        doc = svc.nmr_index(scan=False)
+    rows = doc["rows"]
+    if ctx.args.code:
+        wanted = ctx.args.code.strip().upper()
+        rows = [r for r in rows if r["code"] == wanted]
+    if ctx.json:
+        emit_json({**doc, "rows": rows})
+        return 0
+    _nmr_settings_lines(doc)
+    scan = doc["scan"]
+    out(f"Scan: {scan['state']}, last finished {scan['finished_at'] or 'never'}"
+        + (f"; {scan['error']}" if scan["error"] else ""))
+    if not rows:
+        out("No dataset with an experiment code is indexed.")
+    for r in rows:
+        first = r["title"].split("\n")[0]
+        ids = ", ".join(b["full_id"] for b in r["batches"]) or "-"
+        out(f"{r['code']:<10s} {r['dataset']:<24s} {r['acquired'] or '-':<19s} "
+            f"{len(r['experiments']):3d} exp  {ids}  | {first[:50]}")
+    _print_warnings(doc["warnings"])
     return 0
 
 
@@ -1631,6 +1725,37 @@ def add_si_parser(sub, common) -> None:
     ls.set_defaults(handler=cmd_si_list)
 
 
+def add_nmr_parser(sub, common) -> None:
+    p = sub.add_parser("nmr", parents=[common],
+                       help="raw NMR data: index Bruker dataset folders by ELN experiment code",
+                       description="Index the Bruker NMR dataset folders (each dataset folder is "
+                                   "read once and recorded in <registry home>/nmr_index.sqlite) "
+                                   "and show which dataset belongs to which experiment code.")
+    commands = p.add_subparsers(dest="nmr_command", metavar="COMMAND")
+    commands.required = True
+    sc = commands.add_parser("scan", parents=[common],
+                             help="read the dataset folders not recorded yet (foreground)",
+                             description="List the NMR folders and read only the dataset folders "
+                                         "that are not recorded yet. Progress goes to stderr. "
+                                         "Needs the acronym and a folder (nmr set).")
+    sc.set_defaults(handler=cmd_nmr_scan)
+    ls = commands.add_parser("list", parents=[common], help="list datasets with an experiment code",
+                             description="List the indexed datasets that hold an experiment code, "
+                                         "with the registry batches of that experiment.")
+    ls.add_argument("--code", help="only this experiment code (e.g. ABC-017)")
+    ls.set_defaults(handler=cmd_nmr_list)
+    st = commands.add_parser("set", parents=[common], help="set the acronym and the NMR folders",
+                             description="Set the acronym of the experiment codes and the folders "
+                                         "to index. --folder replaces the whole list; repeat it "
+                                         "for several folders.")
+    st.add_argument("--acronym", help="letters of the experiment codes, e.g. ABC")
+    st.add_argument("--folder", action="append", metavar="PATH",
+                    help="an absolute NMR folder (repeatable)")
+    st.add_argument("--clear-acronym", action="store_true", help="unset the acronym")
+    st.add_argument("--clear-folders", action="store_true", help="remove all folders")
+    st.set_defaults(handler=cmd_nmr_set)
+
+
 def add_limiting_parser(sub, common) -> None:
     p = sub.add_parser("limiting", parents=[common],
                        help="choose the starting material (SM) of an experiment in routes",
@@ -1921,6 +2046,7 @@ COMMANDS: list[Callable[[Any, argparse.ArgumentParser], None]] = [
     add_reaction_parser,
     add_route_parser,
     add_si_parser,
+    add_nmr_parser,
     add_limiting_parser,
     add_spectra_parser,
     add_folders_parser,
