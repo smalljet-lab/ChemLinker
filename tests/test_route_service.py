@@ -39,7 +39,8 @@ from compound_registry.route_model import (
     Step,
     Text,
 )
-from compound_registry.service import NO_OPEN_ENV, RegistryService
+from compound_registry.reaction_data import with_smiles
+from compound_registry.service import NO_OPEN_ENV, RegistryService, clean_reaction
 from conftest import example_data
 
 EXAMPLE = example_data()
@@ -160,11 +161,12 @@ def test_route_data_leaves_out_retired_batches(example_home):
 
 
 def test_route_data_reaction_is_a_fresh_copy(open_service):
+    stored = with_smiles(clean_reaction(EXPERIMENTS["ABC-002"]["reaction"]))
     data = open_service._route_data()
     first = data.reaction("4120")
-    assert first == EXPERIMENTS["ABC-002"]["reaction"]
+    assert first == stored
     first["reactants"].clear()
-    assert data.reaction("4120") == EXPERIMENTS["ABC-002"]["reaction"]
+    assert data.reaction("4120") == stored
     assert data.reaction("nope") is None
 
 

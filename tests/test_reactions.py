@@ -21,11 +21,12 @@ from pathlib import Path
 import pytest
 
 from compound_registry import backup as backup_mod
-from compound_registry import cli, host, sqlite_repo
+from compound_registry import cli, host, protocol, sqlite_repo
 from compound_registry.backup import BackupOutcome
 from compound_registry.cli import main
 from compound_registry.errors import NotFoundError, RegistryError
 from compound_registry.host import HomeChoice
+from compound_registry.reaction_data import with_smiles
 from compound_registry.service import RegistryService, clean_reaction
 from compound_registry.sqlite_repo import SqliteRepository, canonical_json
 from conftest import build_example_registry, example_data
@@ -33,6 +34,8 @@ from conftest import build_example_registry, example_data
 ABC002 = example_data()["experiments"]["ABC-002"]
 REF = ABC002["experiment_ref"]            # "4120"
 URL = ABC002["experiment_url"]
+#: What the service stores for ABC002: completed, plus the SMILES the host derives.
+STORED = with_smiles(clean_reaction(ABC002["reaction"]))
 
 
 @pytest.fixture(autouse=True)
@@ -172,7 +175,7 @@ def test_service_set_reaction_and_read_it_back(home):
             assert set(got) == {"experiment_ref", "experiment_code", "experiment_url",
                                 "updated_at", "reaction"}
             assert got["experiment_ref"] == REF and got["experiment_code"] == "ABC-002"
-            assert got["reaction"] == ABC002["reaction"]
+            assert got["reaction"] == STORED
         with pytest.raises(NotFoundError):
             svc.reaction("ABC-001")          # registered, but no reaction stored
         with pytest.raises(NotFoundError):
@@ -192,12 +195,15 @@ def test_service_completes_and_checks_the_reaction(home):
     with RegistryService.open(home) as svc:
         svc.set_reaction(REF, sparse)
         stored = svc.reaction(REF)["reaction"]
-        assert stored == clean_reaction(sparse)
+        assert stored == with_smiles(clean_reaction(sparse))
         assert stored["reactants"][0] == {
             "row": 1, "name": "Ethanol", "formula": None, "cas": None,
             "source_experiment_ref": None, "source_experiment_code": None, "molfile": None,
-            "actual": None, "planned": None}
+            "actual": None, "planned": None, "smiles": None,
+            **{key: None for key in protocol.COMPONENT_OPTIONAL_KEYS}}
         assert stored["temperature"] is None and stored["reference_amount"] is None
+        assert stored["products"] == [] and stored["details"] is None
+        assert stored["reaction_smiles"] is None
         for bad in ({"reactants": [], "reagents": []},                    # solvents missing
                     {**sparse, "extra": 1},                               # unknown key
                     {**sparse, "solvents": [{"name": "THF", "volume": -1}]},
@@ -296,7 +302,7 @@ def test_host_set_reaction_round_trip(home):
     assert doc["result"]["changed"] is True and doc["result"]["experiment_ref"] == REF
     assert ask(home, "set_reaction", params)["result"]["changed"] is False
     with RegistryService.open(home) as svc:
-        assert svc.reaction("ABC-002")["reaction"] == ABC002["reaction"]
+        assert svc.reaction("ABC-002")["reaction"] == STORED
 
 
 def test_host_set_reaction_errors(home):
@@ -358,7 +364,7 @@ def test_cli_reaction(home, capsys):
 
     assert main(base + ["--json", "reaction", REF]) == 0
     doc = json.loads(capsys.readouterr().out)
-    assert doc["experiment_code"] == "ABC-002" and doc["reaction"] == ABC002["reaction"]
+    assert doc["experiment_code"] == "ABC-002" and doc["reaction"] == STORED
 
     assert main(base + ["reaction", "ABC-003"]) == 1
     assert "error [not_found]" in capsys.readouterr().err

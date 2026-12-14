@@ -22,6 +22,33 @@ number.
   groups **Pure spectra**, **Crude spectra**, **In purification** and
   **Undesired side products** (empty groups are hidden), newest first in each
   group.
+- **Full reaction metadata in the registry.** The stored reaction of an
+  experiment now also holds the following:
+  - every product row, registered or not, with its structure, amounts, both
+    yields, grade and lot no.;
+  - for reactants and reagents: the SMILES the ELN shows, molar mass,
+    concentration, density, comment, container with its barcode, and hazard
+    codes;
+  - the experiment's other fields: title, carried out by, created date and
+    time, journal, project, type, statuses, duration, pressure and gas;
+  - the procedure, observation and background texts, and the lab-safety
+    fields. Phone numbers and other contact data are never stored.
+
+  The registry program adds the SMILES of every reactant, reagent and product
+  (from its structure) and the reaction SMILES.
+- **Reaction data readable in any SQLite program.** The registry file has two
+  read-only views. `reaction_overview` has one row per experiment, and
+  `reaction_components` has one row per reactant, reagent, product and
+  solvent. A product row has `registered` = 1 and its compound ID when it has
+  one, and `registered` = 0 when it has none. `compound-registry reaction`
+  also prints the products (with "compound ID …" or "no compound ID"), the
+  SMILES, the experiment's details and the procedure.
+
+### Changed
+
+- Reactions already stored keep their content. They get the new data the
+  next time their experiment is opened in its saved state with the extension.
+  Until then, the new columns of the views are empty for them.
 
 ## [0.12.2] - 2026-11-26
 

@@ -645,6 +645,8 @@ def _component_lines(component: dict[str, Any], shown: str | None) -> list[str]:
     if not component.get("molfile"):
         line += "  [no structure]"
     lines = [line]
+    if component.get("smiles"):
+        lines.append(f"       SMILES: {component['smiles']}")
     first = "planned" if shown == "planned" else "actual"
     for which in (first, "planned" if first == "actual" else "actual"):
         text = _amounts_text(component.get(which))
@@ -653,23 +655,61 @@ def _component_lines(component: dict[str, Any], shown: str | None) -> list[str]:
     return lines
 
 
+def _product_lines(product: dict[str, Any], full_id: str | None) -> list[str]:
+    """A product row of a stored reaction, with its compound ID or the words
+    "no compound ID" (products without one are part of the record too)."""
+    name = product.get("name") or "(no name)"
+    extra = [t for t in (product.get("formula"), product.get("cas")) if t]
+    line = f"  {product['row']}. {name}" + (f" ({', '.join(extra)})" if extra else "")
+    line += f"  [compound ID {full_id}]" if full_id else "  [no compound ID]"
+    lines = [line]
+    if product.get("smiles"):
+        lines.append(f"       SMILES: {product['smiles']}")
+    parts = []
+    for value, unit, label in (("m", "m_unit", ""), ("n", "n_unit", "n th ")):
+        if product.get(value) is not None:
+            parts.append(f"{label}{_number_text(product[value])} {product.get(unit) or ''}".rstrip())
+    for key, label in (("yield_isolated", "isolated"), ("yield_analytical", "analytical"),
+                       ("grade", "grade")):
+        if product.get(key) is not None:
+            parts.append(f"{label} {_number_text(product[key])} %")
+    if product.get("lot_no"):
+        parts.append(f"lot no. {product['lot_no']}")
+    if parts:
+        lines.append(f"       {', '.join(parts)}")
+    return lines
+
+
 def cmd_reaction(ctx: Context) -> int:
     """Show the reaction stored for an experiment (read-only)."""
     with ctx.service() as svc:
         result = svc.reaction(ctx.args.experiment)
+        batches = svc.experiment(result["experiment_ref"])
     if ctx.json:
         emit_json(result)
         return 0
+    registered = {b["product_index"]: b["full_id"] for b in batches if not b["retired"]}
     r = result["reaction"]
     title = result["experiment_code"] or "(no ELN number)"
     out(f"{title}  (internal key {result['experiment_ref']}, stored {result['updated_at']})")
     if result["experiment_url"]:
         out(f"  {result['experiment_url']}")
+    details = r.get("details") or {}
+    for key, label in (("title", "Title"), ("created", "Created"),
+                       ("carried_out_by", "Carried out by"), ("reaction_type", "Type"),
+                       ("reaction_status", "Status")):
+        if details.get(key):
+            out(f"{label}: {details[key]}")
     shown = r.get("amounts_shown")
     for label, key in (("Reactants", "reactants"), ("Reagents", "reagents")):
         out(f"{label}:" if r.get(key) else f"{label}: none")
         for component in r.get(key) or []:
             for line in _component_lines(component, shown):
+                out(line)
+    if "products" in r:
+        out("Products:" if r["products"] else "Products: none")
+        for product in r["products"]:
+            for line in _product_lines(product, registered.get(product["row"])):
                 out(line)
     solvents = [f"{s['name']}" + (f" {_number_text(s['volume'])} {s.get('unit') or ''}".rstrip()
                                   if s.get("volume") is not None else "")
@@ -681,6 +721,18 @@ def cmd_reaction(ctx: Context) -> int:
         f"{(_number_text(ref['value']) + ' ' + (ref.get('unit') or '')).rstrip() if ref else '-'}")
     if shown:
         out(f"Amounts shown on the page: {shown}")
+    for key, label in (("duration", "Duration (h)"), ("gas", "Gas")):
+        if details.get(key):
+            out(f"{label}: {details[key]}")
+    if details.get("pressure"):
+        out(f"Pressure: {details['pressure']} {details.get('pressure_unit') or ''}".rstrip())
+    if r.get("reaction_smiles"):
+        out(f"Reaction SMILES: {r['reaction_smiles']}")
+    for key, label in (("procedure", "Procedure"), ("observation", "Observation")):
+        if details.get(key):
+            out(f"{label}:")
+            for text in details[key].split("\n"):
+                out(f"  {text}")
     return 0
 
 

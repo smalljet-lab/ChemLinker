@@ -80,6 +80,7 @@ from . import files as files_mod
 from . import journal as journal_mod
 from . import naming
 from . import protocol
+from . import reaction_data
 from . import search
 from .config import CONFIG_FILENAME, Config, config_text, load_config, sync_folder_warning
 from .idformat import IdFormat
@@ -2143,7 +2144,8 @@ class RegistryService:
         url = self._optional_text("experiment_url", experiment_url)
         if url is not None and not protocol.is_safe_url(url):
             raise _invalid("experiment_url must be an absolute http(s) address.")
-        data = clean_reaction(reaction)
+        # Stored with the SMILES the host derives (protocol.py, "Reactions").
+        data = reaction_data.with_smiles(clean_reaction(reaction))
         setter = self._reaction_store("set_reaction")
         batches = self.repo.find_batches(ref)
         if not batches:

@@ -35,8 +35,9 @@ Design notes
   mirrored from the ELN: at most one row per batch, removed when the ELN
   shows no yield any more. Events: ``yield_set``, ``yield_removed``.
 * ``reactions`` holds what an experiment page shows about its reaction
-  (reactants, reagents, solvents, temperature, reference amount; see
-  protocol.py, "Reactions"), one row per experiment (``experiment_ref``) as
+  (reactants, reagents, products, solvents, conditions, the experiment's
+  other fields and the SMILES the host derives; see protocol.py,
+  "Reactions"), one row per experiment (``experiment_ref``) as
   canonical JSON (keys sorted, no spaces), mirrored from the ELN and replaced
   as a whole when it differs. Event: ``reaction_set``, which names the
   experiment and the SHA-256 of the stored JSON, not the JSON. Its columns
@@ -44,6 +45,10 @@ Design notes
   chose for the experiment (``set_limiting``; both NULL = automatic); they are
   never touched by ``set_reaction`` (a choice survives every refresh of the
   reaction), and every change appends a ``limiting_set`` event.
+* The views ``reaction_overview`` and ``reaction_components``
+  (:data:`VIEW_STATEMENTS`) show the stored reactions as plain rows for any
+  SQLite program. They hold no data, are not part of the schema version, and
+  are (re-)created on open when missing or when their text differs.
 * Opening reads first and writes only when something has to be done. A
   registry that is complete is opened inside one read transaction (structure,
   meta values and the numbering check), so its file is not modified and a
@@ -81,7 +86,7 @@ import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Sequence
@@ -390,6 +395,114 @@ _REACTION_SELECT = ("SELECT experiment_ref, experiment_code, experiment_url, dat
 LIMITING_EVENT = "limiting_set"
 
 
+def _component_columns(role: str, path: str) -> str:
+    """One branch of ``reaction_components`` for the reactants or reagents."""
+    def j(key: str) -> str:
+        return f"json_extract(c.value, '$.{key}')"
+    return f"""SELECT r.experiment_ref AS experiment_ref, r.experiment_code AS experiment_code,
+       '{role}' AS role, {j('row')} AS row_no, {j('name')} AS name,
+       {j('smiles')} AS smiles, {j('eln_smiles')} AS eln_smiles,
+       {j('formula')} AS formula, {j('cas')} AS cas, {j('mw')} AS mw,
+       {j('actual.eq')} AS eq, {j('actual.n')} AS n, {j('actual.n_unit')} AS n_unit,
+       {j('actual.m')} AS m, {j('actual.m_unit')} AS m_unit,
+       {j('actual.v')} AS v, {j('actual.v_unit')} AS v_unit,
+       {j('planned.eq')} AS planned_eq, {j('planned.n')} AS planned_n,
+       {j('planned.m')} AS planned_m, {j('planned.v')} AS planned_v,
+       {j('concentration')} AS concentration, {j('concentration_unit')} AS concentration_unit,
+       {j('density')} AS density, {j('remaining_percent')} AS remaining_percent,
+       NULL AS grade, NULL AS yield_isolated, NULL AS yield_analytical,
+       {j('comment')} AS comment, NULL AS lot_no,
+       {j('source_experiment_code')} AS source_experiment_code,
+       {j('container')} AS container, {j('container_code')} AS container_code,
+       {j('hazard_codes')} AS hazard_codes, {j('h_statements')} AS h_statements,
+       {j('p_statements')} AS p_statements,
+       NULL AS registered, NULL AS full_id, NULL AS core_stereo_id
+FROM reactions AS r, json_each(r.data, '$.{path}') AS c"""
+
+
+def _detail(key: str) -> str:
+    return f"json_extract(r.data, '$.details.{key}') AS {key}"
+
+
+#: Read-only views over the stored reactions, for reading them in any SQLite
+#: program (protocol.py, "Reactions"). Not part of the data: re-created on
+#: open when missing or when their text differs from this (each statement is
+#: written as SQLite stores it in ``sqlite_master.sql``). Reactions stored by
+#: earlier versions give NULL in the columns they lack.
+#:
+#: ``reaction_overview``: one row per stored reaction (experiment).
+#: ``reaction_components``: one row per reactant, reagent, product and
+#: solvent. ``eq``/``n``/``m``/``v`` are the "Actual amounts" of reactants
+#: and reagents (``planned_*`` the planned ones); for a product ``n`` is the
+#: theoretical amount and ``m`` the mass obtained; for a solvent ``v`` is its
+#: volume. ``registered`` is set for products only: 1 with the ``full_id`` /
+#: ``core_stereo_id`` of the ACTIVE batch registered for that experiment and
+#: product number, 0 (IDs NULL) for a product without one.
+VIEW_STATEMENTS: dict[str, str] = {
+    "reaction_overview": f"""CREATE VIEW reaction_overview AS
+SELECT r.experiment_ref AS experiment_ref, r.experiment_code AS experiment_code,
+       r.experiment_url AS experiment_url,
+       {_detail('created')}, {_detail('title')}, {_detail('carried_out_by')},
+       {_detail('lab_journal')}, {_detail('project')}, {_detail('reaction_type')},
+       {_detail('reaction_status')}, {_detail('document_status')},
+       (SELECT group_concat(b.full_id, ', ') FROM
+          (SELECT full_id FROM batches WHERE experiment_ref = r.experiment_ref
+             AND retired_at IS NULL ORDER BY product_index) AS b) AS registered_ids,
+       json_extract(r.data, '$.reaction_smiles') AS reaction_smiles,
+       json_extract(r.data, '$.reference_amount.value') AS reference_amount,
+       json_extract(r.data, '$.reference_amount.unit') AS reference_amount_unit,
+       json_extract(r.data, '$.amounts_shown') AS amounts_shown,
+       json_extract(r.data, '$.temperature') AS temperature,
+       {_detail('duration')}, {_detail('pressure')}, {_detail('pressure_unit')},
+       {_detail('pressure_at_temperature')}, {_detail('pressure_at_temperature_unit')},
+       {_detail('gas')}, {_detail('product_retained')},
+       (SELECT group_concat(json_extract(s.value, '$.name'), ', ')
+          FROM json_each(r.data, '$.solvents') AS s) AS solvents,
+       coalesce(json_array_length(r.data, '$.reactants'), 0) AS reactant_count,
+       coalesce(json_array_length(r.data, '$.reagents'), 0) AS reagent_count,
+       coalesce(json_array_length(r.data, '$.products'), 0) AS product_count,
+       {_detail('procedure')}, {_detail('observation')}, {_detail('theoretical_background')},
+       r.updated_at AS stored_at
+FROM reactions AS r""",
+    "reaction_components": f"""CREATE VIEW reaction_components AS
+SELECT * FROM (
+{_component_columns('reactant', 'reactants')}
+UNION ALL
+{_component_columns('reagent', 'reagents')}
+UNION ALL
+SELECT r.experiment_ref, r.experiment_code, 'product', json_extract(c.value, '$.row'),
+       json_extract(c.value, '$.name'), json_extract(c.value, '$.smiles'),
+       json_extract(c.value, '$.eln_smiles'), json_extract(c.value, '$.formula'),
+       json_extract(c.value, '$.cas'), json_extract(c.value, '$.mw'),
+       json_extract(c.value, '$.eq'), json_extract(c.value, '$.n'),
+       json_extract(c.value, '$.n_unit'), json_extract(c.value, '$.m'),
+       json_extract(c.value, '$.m_unit'), NULL, NULL, NULL, NULL, NULL, NULL,
+       NULL, NULL, NULL, NULL,
+       json_extract(c.value, '$.grade'), json_extract(c.value, '$.yield_isolated'),
+       json_extract(c.value, '$.yield_analytical'), json_extract(c.value, '$.comment'),
+       json_extract(c.value, '$.lot_no'), NULL, NULL, NULL,
+       json_extract(c.value, '$.hazard_codes'), json_extract(c.value, '$.h_statements'),
+       json_extract(c.value, '$.p_statements'),
+       CASE WHEN b.full_id IS NULL THEN 0 ELSE 1 END, b.full_id, s.core_stereo_id
+FROM reactions AS r
+JOIN json_each(r.data, '$.products') AS c
+LEFT JOIN batches AS b ON b.experiment_ref = r.experiment_ref
+     AND b.product_index = json_extract(c.value, '$.row') AND b.retired_at IS NULL
+LEFT JOIN stereos AS s ON s.core_no = b.core_no AND s.stereo_no = b.stereo_no
+UNION ALL
+SELECT r.experiment_ref, r.experiment_code, 'solvent', c.key + 1,
+       json_extract(c.value, '$.name'), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+       NULL, NULL, json_extract(c.value, '$.volume'), json_extract(c.value, '$.unit'),
+       NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+       NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+FROM reactions AS r, json_each(r.data, '$.solvents') AS c
+)
+ORDER BY experiment_code, experiment_ref,
+         CASE role WHEN 'reactant' THEN 1 WHEN 'reagent' THEN 2 WHEN 'product' THEN 3 ELSE 4 END,
+         row_no""",
+}
+
+
 def canonical_json(data: Any) -> str:
     """The stored text of a JSON document: keys sorted, no spaces, non-ASCII
     kept as is. Equal documents give equal texts."""
@@ -520,6 +633,8 @@ class _SchemaState:
     version: int | None               # meta.schema_version; None for a new, empty file
     user_version: int
     missing_columns: list[tuple[str, str, str]]   # entries of _ANNOTATION_COLUMNS
+    #: Views of VIEW_STATEMENTS that are missing or differ from their statement.
+    stale_views: list[str] = field(default_factory=list)
 
     @property
     def exists(self) -> bool:
@@ -540,6 +655,7 @@ class _SchemaState:
     @property
     def complete(self) -> bool:
         return (self.readable_as_is and SCHEMA_OBJECTS <= self.objects
+                and not self.stale_views
                 and bool(self.meta.get(REGISTRY_ID_KEY))
                 and self.user_version == SCHEMA_VERSION)
 
@@ -746,7 +862,19 @@ class SqliteRepository:
             columns = {row[1] for row in c.execute(f"PRAGMA table_info({table})")}
             missing_columns.extend(entry for entry in _ANNOTATION_COLUMNS
                                    if entry[0] == table and entry[1] not in columns)
-        return _SchemaState(objects, tables, meta, version, user_version, missing_columns)
+        return _SchemaState(objects, tables, meta, version, user_version, missing_columns,
+                            self._stale_views(c))
+
+    @staticmethod
+    def _stale_views(c: sqlite3.Connection) -> list[str]:
+        """Names of the views of VIEW_STATEMENTS that are missing or whose
+        stored text differs. A name taken by another kind of object (e.g. a
+        table someone made) is left alone and not reported."""
+        stored = {row[0]: (row[1], row[2]) for row in c.execute(
+            "SELECT name, type, sql FROM sqlite_master WHERE name IN (%s)"
+            % ", ".join("?" * len(VIEW_STATEMENTS)), tuple(VIEW_STATEMENTS))}
+        return [name for name, statement in VIEW_STATEMENTS.items()
+                if name not in stored or (stored[name][0] == "view" and stored[name][1] != statement)]
 
     def _stored_format(self, state: _SchemaState, wanted: IdFormat | None) -> IdFormat:
         stored = state.meta["id_format"]
@@ -792,6 +920,9 @@ class SqliteRepository:
         for table, column, statement in _ANNOTATION_COLUMNS:
             if column not in {row[1] for row in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(statement)
+        for name in self._stale_views(c):
+            c.execute(f"DROP VIEW IF EXISTS {name}")
+            c.execute(VIEW_STATEMENTS[name])
         if state.exists:
             self._check_consistency(c)
             registry_id = state.meta.get(REGISTRY_ID_KEY) or ""

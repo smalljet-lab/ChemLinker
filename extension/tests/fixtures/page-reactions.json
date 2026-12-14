@@ -31,7 +31,18 @@
        "n": "12.5",
        "m": "2313",
        "v": null
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      },
      {
       "row": 2,
@@ -53,7 +64,18 @@
        "n": "13.8",
        "m": "1677",
        "v": null
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      }
     ],
     "reagents": [
@@ -77,7 +99,18 @@
        "n": "31.25",
        "m": "4319",
        "v": "1.777"
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      },
      {
       "row": 2,
@@ -99,7 +132,18 @@
        "n": "0.625",
        "m": "140",
        "v": "0.078"
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      }
     ],
     "solvents": [
@@ -113,6 +157,47 @@
     "referenceAmount": {
      "value": "12.5",
      "unit": "mmol"
+    },
+    "concentrationUnit": null,
+    "productUnits": {
+     "n": null,
+     "m": null
+    },
+    "products": [],
+    "details": {
+     "title": null,
+     "carriedOutBy": null,
+     "created": null,
+     "labJournal": null,
+     "project": null,
+     "reactionType": null,
+     "reactionStatus": null,
+     "documentStatus": null,
+     "duration": null,
+     "pressure": null,
+     "pressureUnit": null,
+     "pressureAtTemperature": null,
+     "pressureAtTemperatureUnit": null,
+     "gas": null,
+     "productRetained": null,
+     "procedure": null,
+     "observation": null,
+     "theoreticalBackground": null,
+     "safety": {
+      "overnight": null,
+      "reflux": null,
+      "heatingStirring": null,
+      "vacuumPump": null,
+      "cryostat": null,
+      "gasPressure": null,
+      "gasPressureUnit": null,
+      "room": null,
+      "hood": null,
+      "electricalOther": null,
+      "specialRisks": null,
+      "howToQuench": null,
+      "notes": null
+     }
     }
    },
    "molfiles": {
@@ -152,7 +237,18 @@
        "n": "8.232",
        "m": "1500",
        "v": null
-      }
+      },
+      "mw": "182.22",
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      },
      {
       "row": 2,
@@ -174,7 +270,18 @@
        "n": "8.23",
        "m": "997",
        "v": null
-      }
+      },
+      "mw": "121.18",
+      "concentration": "98",
+      "density": "0.952",
+      "comment": "freshly distilled",
+      "remaining": "92",
+      "hazardCodes": "GHS07,GHS05",
+      "hStatements": "302-312-314",
+      "pStatements": "280-271-261-264-304-340-312-302-352-362-363-332-313-337-405-501-301+330+331-305+351+338-310-262",
+      "container": "25 ml / 18.4 ml - Lab 101, shelf B2",
+      "containerCode": "10000042",
+      "chemicalRef": "3021"
      }
     ],
     "reagents": [],
@@ -189,6 +296,47 @@
     "referenceAmount": {
      "value": "8.232",
      "unit": "mmol"
+    },
+    "concentrationUnit": null,
+    "productUnits": {
+     "n": null,
+     "m": null
+    },
+    "products": [],
+    "details": {
+     "title": null,
+     "carriedOutBy": null,
+     "created": null,
+     "labJournal": null,
+     "project": null,
+     "reactionType": null,
+     "reactionStatus": null,
+     "documentStatus": null,
+     "duration": null,
+     "pressure": null,
+     "pressureUnit": null,
+     "pressureAtTemperature": null,
+     "pressureAtTemperatureUnit": null,
+     "gas": null,
+     "productRetained": null,
+     "procedure": null,
+     "observation": null,
+     "theoreticalBackground": null,
+     "safety": {
+      "overnight": null,
+      "reflux": null,
+      "heatingStirring": null,
+      "vacuumPump": null,
+      "cryostat": null,
+      "gasPressure": null,
+      "gasPressureUnit": null,
+      "room": null,
+      "hood": null,
+      "electricalOther": null,
+      "specialRisks": null,
+      "howToQuench": null,
+      "notes": null
+     }
     }
    },
    "molfiles": {
@@ -226,7 +374,18 @@
        "n": "6.86",
        "m": "1.25",
        "v": null
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      },
      {
       "row": 2,
@@ -248,7 +407,18 @@
        "n": "7.55",
        "m": "0.915",
        "v": null
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      }
     ],
     "reagents": [],
@@ -257,6 +427,47 @@
     "referenceAmount": {
      "value": "6.86",
      "unit": "mmol"
+    },
+    "concentrationUnit": null,
+    "productUnits": {
+     "n": null,
+     "m": null
+    },
+    "products": [],
+    "details": {
+     "title": null,
+     "carriedOutBy": null,
+     "created": null,
+     "labJournal": null,
+     "project": null,
+     "reactionType": null,
+     "reactionStatus": null,
+     "documentStatus": null,
+     "duration": null,
+     "pressure": null,
+     "pressureUnit": null,
+     "pressureAtTemperature": null,
+     "pressureAtTemperatureUnit": null,
+     "gas": null,
+     "productRetained": null,
+     "procedure": null,
+     "observation": null,
+     "theoreticalBackground": null,
+     "safety": {
+      "overnight": null,
+      "reflux": null,
+      "heatingStirring": null,
+      "vacuumPump": null,
+      "cryostat": null,
+      "gasPressure": null,
+      "gasPressureUnit": null,
+      "room": null,
+      "hood": null,
+      "electricalOther": null,
+      "specialRisks": null,
+      "howToQuench": null,
+      "notes": null
+     }
     }
    },
    "molfiles": {
@@ -294,7 +505,18 @@
        "n": "0.92",
        "m": "421",
        "v": "0.575"
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      },
      {
       "row": 2,
@@ -316,7 +538,18 @@
        "n": "0.438",
        "m": "125",
        "v": null
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      }
     ],
     "reagents": [],
@@ -331,6 +564,47 @@
     "referenceAmount": {
      "value": "0.438",
      "unit": "mmol"
+    },
+    "concentrationUnit": null,
+    "productUnits": {
+     "n": null,
+     "m": null
+    },
+    "products": [],
+    "details": {
+     "title": null,
+     "carriedOutBy": null,
+     "created": null,
+     "labJournal": null,
+     "project": null,
+     "reactionType": null,
+     "reactionStatus": null,
+     "documentStatus": null,
+     "duration": null,
+     "pressure": null,
+     "pressureUnit": null,
+     "pressureAtTemperature": null,
+     "pressureAtTemperatureUnit": null,
+     "gas": null,
+     "productRetained": null,
+     "procedure": null,
+     "observation": null,
+     "theoreticalBackground": null,
+     "safety": {
+      "overnight": null,
+      "reflux": null,
+      "heatingStirring": null,
+      "vacuumPump": null,
+      "cryostat": null,
+      "gasPressure": null,
+      "gasPressureUnit": null,
+      "room": null,
+      "hood": null,
+      "electricalOther": null,
+      "specialRisks": null,
+      "howToQuench": null,
+      "notes": null
+     }
     }
    },
    "molfiles": {
@@ -368,7 +642,18 @@
        "n": "2.1",
        "m": "961",
        "v": "1.31"
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      },
      {
       "row": 2,
@@ -390,7 +675,18 @@
        "n": "0.701",
        "m": "200",
        "v": null
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      }
     ],
     "reagents": [],
@@ -405,6 +701,47 @@
     "referenceAmount": {
      "value": "0.701",
      "unit": "mmol"
+    },
+    "concentrationUnit": null,
+    "productUnits": {
+     "n": null,
+     "m": null
+    },
+    "products": [],
+    "details": {
+     "title": null,
+     "carriedOutBy": null,
+     "created": null,
+     "labJournal": null,
+     "project": null,
+     "reactionType": null,
+     "reactionStatus": null,
+     "documentStatus": null,
+     "duration": null,
+     "pressure": null,
+     "pressureUnit": null,
+     "pressureAtTemperature": null,
+     "pressureAtTemperatureUnit": null,
+     "gas": null,
+     "productRetained": null,
+     "procedure": null,
+     "observation": null,
+     "theoreticalBackground": null,
+     "safety": {
+      "overnight": null,
+      "reflux": null,
+      "heatingStirring": null,
+      "vacuumPump": null,
+      "cryostat": null,
+      "gasPressure": null,
+      "gasPressureUnit": null,
+      "room": null,
+      "hood": null,
+      "electricalOther": null,
+      "specialRisks": null,
+      "howToQuench": null,
+      "notes": null
+     }
     }
    },
    "molfiles": {
@@ -442,7 +779,18 @@
        "n": "0.282",
        "m": "85",
        "v": null
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      }
     ],
     "reagents": [
@@ -466,7 +814,18 @@
        "n": "1.69",
        "m": "139",
        "v": "0.171"
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      },
      {
       "row": 2,
@@ -488,7 +847,18 @@
        "n": "0.028",
        "m": "19.8",
        "v": "0.012"
-      }
+      },
+      "mw": null,
+      "concentration": null,
+      "density": null,
+      "comment": null,
+      "remaining": null,
+      "hazardCodes": null,
+      "hStatements": null,
+      "pStatements": null,
+      "container": null,
+      "containerCode": null,
+      "chemicalRef": null
      }
     ],
     "solvents": [],
@@ -496,6 +866,47 @@
     "referenceAmount": {
      "value": "0.282",
      "unit": "mmol"
+    },
+    "concentrationUnit": null,
+    "productUnits": {
+     "n": null,
+     "m": null
+    },
+    "products": [],
+    "details": {
+     "title": null,
+     "carriedOutBy": null,
+     "created": null,
+     "labJournal": null,
+     "project": null,
+     "reactionType": null,
+     "reactionStatus": null,
+     "documentStatus": null,
+     "duration": null,
+     "pressure": null,
+     "pressureUnit": null,
+     "pressureAtTemperature": null,
+     "pressureAtTemperatureUnit": null,
+     "gas": null,
+     "productRetained": null,
+     "procedure": null,
+     "observation": null,
+     "theoreticalBackground": null,
+     "safety": {
+      "overnight": null,
+      "reflux": null,
+      "heatingStirring": null,
+      "vacuumPump": null,
+      "cryostat": null,
+      "gasPressure": null,
+      "gasPressureUnit": null,
+      "room": null,
+      "hood": null,
+      "electricalOther": null,
+      "specialRisks": null,
+      "howToQuench": null,
+      "notes": null
+     }
     }
    },
    "molfiles": {

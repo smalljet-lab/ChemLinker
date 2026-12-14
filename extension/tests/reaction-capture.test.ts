@@ -6,9 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { MolfileResult, ReactionResult } from "../src/content/bridge-client";
 import {
   MAX_SET_REACTION_BYTES,
+  createdText,
   fitSetReaction,
   jsonBytes,
   parseAmount,
+  reactionLongText,
   reactionSignature,
   reactionText,
   rowHandles,
@@ -17,8 +19,9 @@ import {
 import { MAX_STRUCTURE_RETRIES, ReactionCapture, type ReactionBridge } from "../src/content/reaction-capture";
 import { HOST_TAG, mountPanel, type PanelHandle } from "../src/content/ui/panel";
 import type { SourceState } from "../src/shared/adapter";
-import type { PageReaction } from "../src/shared/bridge";
+import type { PageDetails, PageProduct, PageReaction } from "../src/shared/bridge";
 import {
+  MAX_REACTION_LONG_TEXT,
   MAX_REACTION_ROWS,
   MAX_REACTION_TEXT,
   type ReactionData,
@@ -40,6 +43,22 @@ const pages = JSON.parse(readFileSync(join(here, "fixtures", "page-reactions.jso
 const golden = JSON.parse(readFileSync(join(here, "..", "..", "tests", "data", "reactions_example.json"), "utf8")) as RegistryFixture;
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/**
+ * `actual` cut down to the keys `expected` has, at every level: the host's
+ * test data may predate keys added to the reaction since (they are optional
+ * there, and checked on their own below).
+ */
+function keysOf(actual: unknown, expected: unknown): unknown {
+  if (Array.isArray(expected) && Array.isArray(actual)) return actual.map((item, i) => keysOf(item, expected[i]));
+  if (expected && typeof expected === "object" && actual && typeof actual === "object" && !Array.isArray(actual)) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(expected)) out[key] = keysOf((actual as Record<string, unknown>)[key], (expected as Record<string, unknown>)[key]);
+    return out;
+  }
+  return actual;
+}
+const likeGolden = (reaction: ReactionData, code: string) => keysOf(reaction, golden.experiments[code]!.reaction);
 const page = (code: string): PageReaction => clone(pages.experiments[code]!.reaction);
 const molfiles = (code: string) => pages.experiments[code]!.molfiles;
 
@@ -52,7 +71,7 @@ describe("toReactionData (real ELN data)", () => {
 
   it.each(codes)("%s gives exactly the reaction the host test data holds", (code) => {
     const data = toReactionData(page(code), molfiles(code));
-    expect(data).toEqual(golden.experiments[code]!.reaction);
+    expect(likeGolden(data, code)).toEqual(golden.experiments[code]!.reaction);
     // A Map works the same as a record.
     expect(toReactionData(page(code), new Map(Object.entries(molfiles(code))))).toEqual(data);
   });
@@ -206,8 +225,9 @@ describe("reaction capture: after Create ID", () => {
       experiment_ref: "4120",
       experiment_code: "ABC-002",
       experiment_url: ABC002.url,
-      reaction: golden.experiments["ABC-002"]!.reaction,
+      reaction: toReactionData(page("ABC-002"), molfiles("ABC-002")),
     });
+    expect(likeGolden(params.reaction, "ABC-002")).toEqual(golden.experiments["ABC-002"]!.reaction);
     ctx.client.last("set_reaction").resolve({ ok: true, result: setReactionResult() });
     await settle();
     expect(ctx.capture.status()).toBe("Reaction of ABC-002 saved (10:05).");
@@ -493,7 +513,8 @@ describe("reaction capture: structures that could not be read", () => {
     // Only the missing structure was read again.
     expect(ctx.bridge.molfileCalls).toEqual(["bVn8Yg21", "bVn8Ak31", "bVn8Ak31"]);
     const params = ctx.client.last("set_reaction").params as SetReactionParams;
-    expect(params.reaction).toEqual(golden.experiments["ABC-002"]!.reaction);
+    expect(params.reaction).toEqual(toReactionData(page("ABC-002"), molfiles("ABC-002")));
+    expect(likeGolden(params.reaction, "ABC-002")).toEqual(golden.experiments["ABC-002"]!.reaction);
     ctx.client.last("set_reaction").resolve({ ok: true, result: setReactionResult() });
     await settle();
     expect(ctx.capture.status()).toBe("Reaction of ABC-002 saved (10:05).");
@@ -593,5 +614,282 @@ describe("reaction capture: request size", () => {
     ctx.capture.afterCreate(ABC002);
     await settle();
     expect(ctx.client.callsOf("set_reaction")).toHaveLength(1);
+  });
+});
+
+// ------------------------------------------------------------------ products, extra columns, details
+
+const pageProduct = (row: number, over: Partial<PageProduct> = {}): PageProduct => ({
+  row,
+  handle: `prod${row}`,
+  smiles: "C[C@H](NCc1ccc(cc1)-c1ccccc1)c1ccccc1",
+  name: "Amine product",
+  formula: "C21H21N",
+  cas: null,
+  mw: "287.41",
+  eq: "1",
+  n: "8.232",
+  grade: "95",
+  m: "1802",
+  yieldAnalytical: null,
+  yieldIsolated: "72",
+  comment: "white solid",
+  lotNo: "L-0001",
+  hazardCodes: "GHS07",
+  hStatements: "315-319",
+  pStatements: "261-280",
+  ...over,
+});
+
+const filledDetails = (): PageDetails => ({
+  title: "Reductive amination of ABC-001",
+  carriedOutBy: "Alex Example",
+  created: "2026-03-05T09:07:02-05:00",
+  labJournal: "ABC",
+  project: "Catalysis",
+  reactionType: "Chemical reaction",
+  reactionStatus: "completed",
+  documentStatus: "open",
+  duration: "16",
+  pressure: "1.2",
+  pressureUnit: "bar",
+  pressureAtTemperature: null,
+  pressureAtTemperatureUnit: "bar",
+  gas: "N2",
+  productRetained: true,
+  procedure: "Line one.\r\n\tIndented line two.\u0001",
+  observation: "Colourless.",
+  theoreticalBackground: null,
+  safety: {
+    overnight: true,
+    reflux: false,
+    heatingStirring: false,
+    vacuumPump: false,
+    cryostat: false,
+    gasPressure: "0.5",
+    gasPressureUnit: "bar",
+    room: "Lab 101",
+    hood: "Hood 3",
+    electricalOther: null,
+    specialRisks: "Corrosive.\nWork in the hood.",
+    howToQuench: "Add water slowly.",
+    notes: null,
+  },
+});
+
+/** ABC-002 with a products grid and the experiment's other fields. */
+function fullPage(): PageReaction {
+  const p = page("ABC-002");
+  p.concentrationUnit = "%";
+  p.productUnits = { n: "mmol", m: "mg" };
+  p.products = [pageProduct(1), pageProduct(2, { handle: "prod2", name: "C13H12O", smiles: "OCc1ccc(cc1)-c1ccccc1", grade: null, yieldIsolated: null, yieldAnalytical: "5" })];
+  p.details = filledDetails();
+  return p;
+}
+const fullMolfiles = () => ({ ...molfiles("ABC-002"), prod1: "product one\n  molfile\n", prod2: "product two\n  molfile\n" });
+
+/** A module-level tuple of strings of protocol.py, e.g. PRODUCT_KEYS. */
+function pythonTuple(name: string): string[] {
+  const python = readFileSync(join(here, "..", "..", "src", "compound_registry", "protocol.py"), "utf8");
+  const found = new RegExp(`^${name}\\s*=\\s*\\(([^)]*)\\)`, "m").exec(python);
+  expect(found, `${name} in protocol.py`).not.toBeNull();
+  return [...found![1]!.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]!);
+}
+
+describe("toReactionData: products, extra columns and the experiment's other fields", () => {
+  it("sends exactly the keys protocol.py documents", () => {
+    const data = toReactionData(fullPage(), fullMolfiles());
+    const sorted = (keys: string[]) => [...keys].sort();
+    expect(sorted(Object.keys(data))).toEqual(sorted(pythonTuple("REACTION_KEYS")));
+    for (const c of [...data.reactants]) {
+      expect(sorted(Object.keys(c))).toEqual(sorted(pythonTuple("COMPONENT_KEYS")));
+      expect(sorted(Object.keys(c.actual!))).toEqual(sorted(pythonTuple("AMOUNT_KEYS")));
+    }
+    for (const p of data.products) expect(sorted(Object.keys(p))).toEqual(sorted(pythonTuple("PRODUCT_KEYS")));
+    expect(sorted(Object.keys(data.details!))).toEqual(sorted(pythonTuple("DETAILS_KEYS")));
+    expect(sorted(Object.keys(data.details!.safety!))).toEqual(sorted(pythonTuple("SAFETY_KEYS")));
+  });
+
+  it("gives each reactant its extra columns", () => {
+    const data = toReactionData(fullPage(), fullMolfiles());
+    expect(data.reactants[1]).toMatchObject({
+      eln_smiles: "C[C@H](N)c1ccccc1",
+      mw: 121.18,
+      concentration: 98,
+      concentration_unit: "%",
+      density: 0.952,
+      comment: "freshly distilled",
+      remaining_percent: 92,
+      container: "25 ml / 18.4 ml - Lab 101, shelf B2",
+      container_code: "10000042",
+      chemical_ref: "3021",
+      hazard_codes: "GHS07,GHS05",
+      h_statements: "302-312-314",
+    });
+    expect(data.reactants[0]).toMatchObject({ mw: 182.22, concentration: null, container: null, chemical_ref: null });
+    // Without the fields on the page: nothing to send.
+    expect(toReactionData(page("ABC-002"), molfiles("ABC-002"))).toMatchObject({ products: [], details: null });
+  });
+
+  it("gives every product row, with its structure and the grid's units", () => {
+    const data = toReactionData(fullPage(), fullMolfiles());
+    expect(data.products).toEqual([
+      {
+        row: 1,
+        name: "Amine product",
+        formula: "C21H21N",
+        cas: null,
+        molfile: "product one\n  molfile\n",
+        eln_smiles: "C[C@H](NCc1ccc(cc1)-c1ccccc1)c1ccccc1",
+        mw: 287.41,
+        eq: 1,
+        n: 8.232,
+        n_unit: "mmol",
+        m: 1802,
+        m_unit: "mg",
+        grade: 95,
+        yield_analytical: null,
+        yield_isolated: 72,
+        comment: "white solid",
+        lot_no: "L-0001",
+        hazard_codes: "GHS07",
+        h_statements: "315-319",
+        p_statements: "261-280",
+      },
+      expect.objectContaining({ row: 2, name: "C13H12O", molfile: "product two\n  molfile\n", grade: null, yield_analytical: 5, yield_isolated: null }),
+    ]);
+    // A structure not read: null. A long SMILES is sent whole, up to MAX_REACTION_LONG_TEXT; longer: null, never clipped.
+    const p = fullPage();
+    const long = "C".repeat(MAX_REACTION_TEXT * 3);
+    p.products[0]!.smiles = long;
+    p.reactants[0]!.smiles = long;
+    const partial = toReactionData(p, molfiles("ABC-002"));
+    expect(partial.products[0]).toMatchObject({ molfile: null, eln_smiles: long });
+    expect(partial.reactants[0]!.eln_smiles).toBe(long);
+    p.products[0]!.smiles = "C".repeat(MAX_REACTION_LONG_TEXT);
+    expect(toReactionData(p, {}).products[0]!.eln_smiles).toHaveLength(MAX_REACTION_LONG_TEXT);
+    p.products[0]!.smiles = "C".repeat(MAX_REACTION_LONG_TEXT + 1);
+    p.reactants[0]!.smiles = "CC\u0001C";
+    const refused = toReactionData(p, {});
+    expect(refused.products[0]!.eln_smiles).toBeNull();
+    expect(refused.reactants[0]!.eln_smiles).toBeNull();
+    // Other one-line texts keep their limit.
+    p.products[0]!.name = "n".repeat(MAX_REACTION_TEXT + 10);
+    expect(toReactionData(p, {}).products[0]!.name).toHaveLength(MAX_REACTION_TEXT);
+    p.products = Array.from({ length: MAX_REACTION_ROWS + 3 }, (_, i) => pageProduct(i + 1));
+    expect(toReactionData(p, {}).products).toHaveLength(MAX_REACTION_ROWS);
+  });
+
+  it("gives the experiment's other fields: one-line texts, long texts with their line breaks, flags", () => {
+    const data = toReactionData(fullPage(), fullMolfiles());
+    expect(data.details).toEqual({
+      title: "Reductive amination of ABC-001",
+      carried_out_by: "Alex Example",
+      created: "2026-03-05T09:07:02-05:00",
+      lab_journal: "ABC",
+      project: "Catalysis",
+      reaction_type: "Chemical reaction",
+      reaction_status: "completed",
+      document_status: "open",
+      duration: "16",
+      pressure: "1.2",
+      pressure_unit: "bar",
+      pressure_at_temperature: null,
+      pressure_at_temperature_unit: "bar",
+      gas: "N2",
+      product_retained: true,
+      procedure: "Line one.\n\tIndented line two.",
+      observation: "Colourless.",
+      theoretical_background: null,
+      safety: {
+        overnight: true,
+        reflux: false,
+        heating_stirring: false,
+        vacuum_pump: false,
+        cryostat: false,
+        gas_pressure: "0.5",
+        gas_pressure_unit: "bar",
+        room: "Lab 101",
+        hood: "Hood 3",
+        electrical_other: null,
+        special_risks: "Corrosive.\nWork in the hood.",
+        how_to_quench: "Add water slowly.",
+        notes: null,
+      },
+    });
+    const p = fullPage();
+    p.details.title = "two\nlines";
+    p.details.safety = { ...p.details.safety, overnight: null, reflux: null, heatingStirring: null, vacuumPump: null, cryostat: null, gasPressure: null, gasPressureUnit: null, room: null, hood: null, specialRisks: null, howToQuench: null };
+    const d = toReactionData(p, {}).details!;
+    expect(d.title).toBe("two lines");
+    expect(d.safety).toBeNull();
+  });
+
+  it("passes the created date only in the documented form", () => {
+    for (const ok of ["2026-11-18T18:48:23+01:00", "2026-03-05T09:07:02-05:00", "2024-02-29T00:00:00+00:00", "2026-12-31T23:59:59+05:30"]) {
+      expect(createdText(ok)).toBe(ok);
+    }
+    for (const bad of ["", "Mar 5, 2026", "2026-11-18T18:48:23Z", "2026-11-18T18:48:23.000+01:00", "2026-11-18 18:48:23+01:00",
+      "2026-13-01T00:00:00+01:00", "2025-02-29T00:00:00+01:00", "2026-11-18T24:00:00+01:00", "2026-11-18T18:48:23+24:00", null, undefined]) {
+      expect(createdText(bad)).toBeNull();
+    }
+    const p = fullPage();
+    p.details.created = "Mar 5, 2026";
+    expect(toReactionData(p, {}).details!.created).toBeNull();
+  });
+
+  it("keeps line breaks and tabs in a long text, nothing else", () => {
+    expect(reactionLongText("  a\r\nb\rc\n\n\td\u0000\u0007e\u007f  ")).toBe("a\nb\nc\n\n\tde");
+    expect(reactionLongText(" \n\t ")).toBeNull();
+    expect(reactionLongText(null)).toBeNull();
+    expect(reactionLongText("x".repeat(MAX_REACTION_LONG_TEXT + 5))!.length).toBe(MAX_REACTION_LONG_TEXT);
+  });
+
+  it("reads the products' structures too, after the reactants and reagents", () => {
+    const p = fullPage();
+    p.reagents = [{ ...p.reactants[1]!, row: 1, handle: "reag1" }];
+    p.products.push(pageProduct(3, { handle: "bVn8Yg21" }), pageProduct(4, { handle: null }));
+    expect(rowHandles(p)).toEqual(["bVn8Yg21", "bVn8Ak31", "reag1", "prod1", "prod2"]);
+  });
+
+  it("the signature ignores the products' handles but not their content", () => {
+    const a = fullPage();
+    const b = clone(a);
+    b.products[0]!.handle = "otherId";
+    expect(reactionSignature(b)).toBe(reactionSignature(a));
+    b.products[0]!.yieldIsolated = "73";
+    expect(reactionSignature(b)).not.toBe(reactionSignature(a));
+    const c = clone(a);
+    c.details.procedure = "Something else.";
+    expect(reactionSignature(c)).not.toBe(reactionSignature(a));
+  });
+
+  it("fitSetReaction drops a product's structure too when it is the largest", () => {
+    const big = (ch: string, lines: number) => `${ch}\n`.repeat(lines);
+    const reaction = toReactionData(fullPage(), { bVn8Yg21: big("A", 50_000), bVn8Ak31: big("B", 80_000), prod1: big("P", 240_000), prod2: big("Q", 60_000) });
+    const params = { experiment_ref: "1", reaction };
+    const fitted = fitSetReaction(params)!;
+    expect(fitted.dropped).toBe(1);
+    expect(fitted.params.reaction.products[0]!.molfile).toBeNull();
+    expect(fitted.params.reaction.products[1]!.molfile).toBe(big("Q", 60_000));
+    expect(fitted.params.reaction.reactants[1]!.molfile).toBe(big("B", 80_000));
+    expect(reaction.products[0]!.molfile).toBe(big("P", 240_000));
+    // Two to drop: the product's and then the largest reactant's.
+    const two = fitSetReaction(params, 400_000)!;
+    expect(two.dropped).toBe(2);
+    expect(two.params.reaction.products[0]!.molfile).toBeNull();
+    expect(two.params.reaction.reactants[1]!.molfile).toBeNull();
+  });
+
+  it("the capture reads and sends the products' structures and the other fields", async () => {
+    const ctx = setupCapture(fullPage(), fullMolfiles());
+    ctx.capture.setContext({ experiment: ABC002, registered: false });
+    ctx.capture.afterCreate(ABC002);
+    await settle();
+    expect(ctx.bridge.molfileCalls).toEqual(["bVn8Yg21", "bVn8Ak31", "prod1", "prod2"]);
+    const params = ctx.client.last("set_reaction").params as SetReactionParams;
+    expect(params.reaction).toEqual(toReactionData(fullPage(), fullMolfiles()));
+    expect(params.reaction.products.map((p) => p.molfile)).toEqual(["product one\n  molfile\n", "product two\n  molfile\n"]);
+    expect(params.reaction.details?.procedure).toBe("Line one.\n\tIndented line two.");
   });
 });

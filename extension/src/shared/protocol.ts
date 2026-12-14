@@ -65,6 +65,8 @@ export const MAX_FILE_NAME = 255;
 export const MAX_REACTION_ROWS = 50;
 export const MAX_REACTION_TEXT = 500;
 export const MAX_REACTION_NUMBER = 1e12;
+/** Procedure, observation and the other "long texts" (line breaks and tabs allowed). */
+export const MAX_REACTION_LONG_TEXT = 50_000;
 /** `route`: the document text is returned only up to this size. */
 export const MAX_ROUTE_CDXML_CHARS = 700_000;
 
@@ -301,6 +303,102 @@ export interface ReactionComponent {
   actual: ReactionAmounts | null;
   /** "Planned amounts" values. */
   planned: ReactionAmounts | null;
+  /** The SMILES the ELN page states for the drawn structure (its `smiles` attribute); one line, at most MAX_REACTION_LONG_TEXT characters. */
+  eln_smiles: string | null;
+  /** Molar mass shown (g/mol). */
+  mw: number | null;
+  /** The "c" column and the grid's concentration unit. */
+  concentration: number | null;
+  concentration_unit: string | null;
+  /** The "ρ" column. */
+  density: number | null;
+  comment: string | null;
+  /** The "Rem. (%)" input. */
+  remaining_percent: number | null;
+  /** The container line under the name (amount, location). */
+  container: string | null;
+  /** The small number under the container line (its barcode). */
+  container_code: string | null;
+  /** Internal key of the ELN's chemical (from its `table=CdbMolecule&pk=` link). */
+  chemical_ref: string | null;
+  hazard_codes: string | null;
+  h_statements: string | null;
+  p_statements: string | null;
+}
+
+/** One row of the products grid, whether or not a batch was registered for it. */
+export interface ReactionProduct {
+  /** 1-based position in the products grid = the product number (`product_index`). */
+  row: number;
+  name: string | null;
+  formula: string | null;
+  cas: string | null;
+  molfile: string | null;
+  eln_smiles: string | null;
+  mw: number | null;
+  eq: number | null;
+  /** The theoretical amount ("n th") and the products grid's amount unit. */
+  n: number | null;
+  n_unit: string | null;
+  /** The mass obtained and the products grid's mass unit. */
+  m: number | null;
+  m_unit: string | null;
+  /** The "%" column (purity, percent). */
+  grade: number | null;
+  /** Percent, as shown. */
+  yield_analytical: number | null;
+  yield_isolated: number | null;
+  comment: string | null;
+  lot_no: string | null;
+  hazard_codes: string | null;
+  h_statements: string | null;
+  p_statements: string | null;
+}
+
+/** Lab safety fields. Long texts keep line breaks ("\n"). */
+export interface ReactionSafety {
+  overnight: boolean | null;
+  reflux: boolean | null;
+  heating_stirring: boolean | null;
+  vacuum_pump: boolean | null;
+  cryostat: boolean | null;
+  gas_pressure: string | null;
+  gas_pressure_unit: string | null;
+  room: string | null;
+  hood: string | null;
+  electrical_other: string | null;
+  /** Long text. */
+  special_risks: string | null;
+  /** Long text. */
+  how_to_quench: string | null;
+  /** Long text. */
+  notes: string | null;
+}
+
+/** The experiment's other fields (contact data such as phone numbers is never sent). */
+export interface ReactionDetails {
+  title: string | null;
+  carried_out_by: string | null;
+  /** The experiment's "created" date as the page's local time with its offset: "2026-11-18T18:48:23+01:00". */
+  created: string | null;
+  lab_journal: string | null;
+  project: string | null;
+  reaction_type: string | null;
+  reaction_status: string | null;
+  document_status: string | null;
+  /** The "Dur. (h)" field as shown. */
+  duration: string | null;
+  pressure: string | null;
+  pressure_unit: string | null;
+  pressure_at_temperature: string | null;
+  pressure_at_temperature_unit: string | null;
+  gas: string | null;
+  product_retained: boolean | null;
+  /** Long texts (line breaks kept as "\n"), at most MAX_REACTION_LONG_TEXT characters. */
+  procedure: string | null;
+  observation: string | null;
+  theoretical_background: string | null;
+  safety: ReactionSafety | null;
 }
 
 export interface ReactionSolvent {
@@ -313,6 +411,8 @@ export interface ReactionSolvent {
 export interface ReactionData {
   reactants: ReactionComponent[];
   reagents: ReactionComponent[];
+  /** Every product row of the page, registered or not. */
+  products: ReactionProduct[];
   solvents: ReactionSolvent[];
   /** The "T (°C)" field as shown, e.g. "40", "rt"; null when empty. */
   temperature: string | null;
@@ -320,6 +420,7 @@ export interface ReactionData {
   reference_amount: { value: number; unit: string | null } | null;
   /** Which amounts the page displayed. */
   amounts_shown: "actual" | "planned" | null;
+  details: ReactionDetails | null;
 }
 
 /**

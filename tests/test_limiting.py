@@ -29,7 +29,8 @@ from compound_registry.errors import NotFoundError, RegistryError
 from compound_registry.host import HomeChoice
 from compound_registry.route_data import RegistryRouteData
 from compound_registry.route_model import Candidate
-from compound_registry.service import RegistryService
+from compound_registry.reaction_data import with_smiles
+from compound_registry.service import RegistryService, clean_reaction
 from compound_registry.sqlite_repo import SqliteRepository
 from conftest import build_example_registry, example_data
 
@@ -166,7 +167,7 @@ def test_columns_are_added_to_an_older_reactions_table(example_home):
     with SqliteRepository(db(example_home)) as repo:
         assert repo.get_limiting(REF) is None
         assert repo.set_limiting(REF, 2, PHENYLETHYLAMINE) is True
-        assert repo.get_reaction(REF)["data"] == ABC002["reaction"]
+        assert repo.get_reaction(REF)["data"] == with_smiles(clean_reaction(ABC002["reaction"]))
     with closing(sqlite3.connect(str(db(example_home)))) as c:
         columns = [r[1] for r in c.execute("PRAGMA table_info(reactions)")]
         assert columns[-2:] == ["limiting_row", "limiting_name"]

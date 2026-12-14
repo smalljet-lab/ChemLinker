@@ -308,14 +308,18 @@ content was stored already), every change recorded in the event log
 whenever an experiment with a registered product is shown in its saved
 (read-only) state and differs from what it last sent.
 
-``reaction`` is an object with exactly these keys::
+``reaction`` is an object with these keys (those marked "optional" may be
+left out and are then stored as an empty list / null; every other key is
+required, possibly null)::
 
     {"reactants": [Component, ...],     # the reactants grid, in page order
      "reagents":  [Component, ...],     # the reagents grid, in page order
+     "products":  [Product, ...],       # optional: the products grid, in page order
      "solvents":  [{"name": text, "volume": number|null, "unit": text|null}, ...],
      "temperature": text|null,          # the "T (°C)" field as shown, e.g. "40", "rt"
      "reference_amount": {"value": number, "unit": text}|null,   # e.g. 0.701 mmol
-     "amounts_shown": "actual"|"planned"|null}   # which amounts the page displayed
+     "amounts_shown": "actual"|"planned"|null,   # which amounts the page displayed
+     "details": Details|null}           # optional: the experiment's other fields
 
     Component = {
      "row": 1..999,                     # position in its grid
@@ -326,17 +330,83 @@ whenever an experiment with a registered product is shown in its saved
      "source_experiment_code": text|null, # taken from (the ELN's own link), e.g. "4110" / "ABC-001"
      "molfile": text|null,              # the row's structure; null when none or unreadable
      "actual":  Amounts|null,           # the "Actual amounts" values
-     "planned": Amounts|null}           # the "Planned amounts" values
+     "planned": Amounts|null,           # the "Planned amounts" values
+     # optional, each null when left out:
+     "eln_smiles": text|null,           # the SMILES the ELN page states for the drawn structure
+                                        # (one line, at most MAX_REACTION_LONG_TEXT characters)
+     "mw": number|null,                 # molar mass shown (g/mol)
+     "concentration": number|null, "concentration_unit": text|null,   # the "c" column
+     "density": number|null,            # the "ρ" column
+     "comment": text|null,
+     "remaining_percent": number|null,  # the "Rem. (%)" input
+     "container": text|null,            # the container line (amount, location)
+     "container_code": text|null,       # the small number under it (container barcode)
+     "chemical_ref": text|null,         # internal key of the ELN's chemical (CdbMolecule link)
+     "hazard_codes": text|null, "h_statements": text|null, "p_statements": text|null}
 
     Amounts = {"eq": number|null,
                "n": number|null, "n_unit": text|null,     # amount of substance, e.g. 0.701 "mmol"
                "m": number|null, "m_unit": text|null,     # mass, e.g. 100 "mg"
                "v": number|null, "v_unit": text|null}     # volume, e.g. 1.31 "ml"
 
+    Product = {                         # one row of the products grid, whether or
+     "row": 1..999,                     # not a batch was registered for it; "row"
+     "name": text|null,                 # is the product number (``product_index``)
+     "formula": text|null, "cas": text|null,
+     "molfile": text|null, "eln_smiles": text|null, "mw": number|null,
+     "eq": number|null,
+     "n": number|null, "n_unit": text|null,   # the theoretical amount ("n th")
+     "m": number|null, "m_unit": text|null,   # the mass obtained
+     "grade": number|null,              # the "%" column (purity, percent)
+     "yield_analytical": number|null, "yield_isolated": number|null,   # percent, as shown
+     "comment": text|null, "lot_no": text|null,
+     "hazard_codes": text|null, "h_statements": text|null, "p_statements": text|null}
+
+    Details = {                         # every key required, possibly null
+     "title": text|null, "carried_out_by": text|null,
+     "created": text|null,              # the "created" date of the experiment, as the page's
+                                        # local time with its offset: "2026-11-18T18:48:23+01:00"
+     "lab_journal": text|null, "project": text|null, "reaction_type": text|null,
+     "reaction_status": text|null, "document_status": text|null,
+     "duration": text|null,             # the "Dur. (h)" field as shown
+     "pressure": text|null, "pressure_unit": text|null,
+     "pressure_at_temperature": text|null, "pressure_at_temperature_unit": text|null,
+     "gas": text|null, "product_retained": true|false|null,
+     "procedure": long text|null, "observation": long text|null,
+     "theoretical_background": long text|null,
+     "safety": {"overnight": bool|null, "reflux": bool|null, "heating_stirring": bool|null,
+                "vacuum_pump": bool|null, "cryostat": bool|null,
+                "gas_pressure": text|null, "gas_pressure_unit": text|null,
+                "room": text|null, "hood": text|null,
+                "electrical_other": text|null,
+                "special_risks": long text|null, "how_to_quench": long text|null,
+                "notes": long text|null}|null}
+
 Every number is finite and not negative. Texts are one line (no control
-characters), at most :data:`MAX_REACTION_TEXT` characters; a molfile at most
-:data:`MAX_STRUCTURE_CHARS`; a list at most :data:`MAX_REACTION_ROWS` items.
-Unknown keys anywhere are refused (``bad_request``).
+characters), at most :data:`MAX_REACTION_TEXT` characters (``eln_smiles`` at
+most :data:`MAX_REACTION_LONG_TEXT`); a "long text" may
+hold line breaks and tabs and has at most :data:`MAX_REACTION_LONG_TEXT`
+characters; a molfile at most :data:`MAX_STRUCTURE_CHARS`; a list at most
+:data:`MAX_REACTION_ROWS` items. Unknown keys anywhere are refused
+(``bad_request``). Contact data the page shows (phone numbers, building) is
+not part of it.
+
+Stored as given, completed, plus what the host derives itself (never sent;
+sending these keys is refused as unknown): every Component and Product gets
+``"smiles"``, RDKit's canonical isomeric SMILES of its molfile (null without a
+readable molfile), and the reaction gets ``"reaction_smiles"``
+(``reactants>reagents>products`` from those SMILES; a reagent without SMILES
+is left out; null when a reactant or product has none, or there is neither).
+Reactions stored by earlier versions lack the keys added since; readers treat
+a missing key as null / empty.
+
+The registry file also holds two read-only SQL views over the stored
+reactions, for reading them in any SQLite program (see sqlite_repo.py):
+``reaction_overview`` (one row per experiment) and ``reaction_components``
+(one row per reactant, reagent, product and solvent). In the latter a product
+row has the ``full_id`` / ``core_stereo_id`` of the ACTIVE batch registered
+for that experiment and product number, and ``registered`` 1; a product
+without one has null IDs and ``registered`` 0.
 
 Synthesis routes
 ----------------
@@ -655,7 +725,9 @@ changed, the chemistry software changed), no ID is issued.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -671,6 +743,9 @@ __all__ = [
     "PDF_CHUNK_BYTES", "MAX_PDF_BYTES", "MAX_FOLDER_FILES", "MAX_FILE_NAME", "MAX_SPECTRUM_KEY",
     "MAX_REACTION_ROWS", "MAX_REACTION_TEXT", "MAX_REACTION_NUMBER", "AMOUNTS_SHOWN",
     "REACTION_KEYS", "COMPONENT_KEYS", "AMOUNT_KEYS", "SOLVENT_KEYS", "MAX_ROUTE_CDXML_CHARS",
+    "MAX_REACTION_LONG_TEXT", "REACTION_OPTIONAL_KEYS", "COMPONENT_OPTIONAL_KEYS",
+    "PRODUCT_KEYS", "DETAILS_KEYS", "DETAILS_LONG_TEXTS", "SAFETY_KEYS", "SAFETY_FLAGS",
+    "SAFETY_LONG_TEXTS", "DERIVED_SMILES_KEY", "DERIVED_REACTION_SMILES_KEY",
     "LIMITING_BY",
     "CAPTURE_OPS", "MAX_IMAGE_BASE64_CHARS", "MIN_IMAGE_SIDE", "MAX_IMAGE_SIDE",
     "RECOGNITION_MODES", "RECOGNITION_STATES", "RECOGNIZE_TIMEOUT_S",
@@ -769,13 +844,39 @@ CHEMDRAW_STEP_KEYS = ("reactants", "agents", "products", "conditions")
 MAX_REACTION_ROWS = 50               # items per list (reactants, reagents, solvents)
 MAX_REACTION_TEXT = 500              # any text in it
 MAX_REACTION_NUMBER = 1e12           # any number in it
+MAX_REACTION_LONG_TEXT = 50_000      # procedure, observation and the other long texts
 AMOUNTS_SHOWN = ("actual", "planned")
-REACTION_KEYS = ("reactants", "reagents", "solvents", "temperature", "reference_amount",
-                 "amounts_shown")
+REACTION_KEYS = ("reactants", "reagents", "products", "solvents", "temperature",
+                 "reference_amount", "amounts_shown", "details")
+#: Keys of ``reaction`` that may be left out (stored as [] / null).
+REACTION_OPTIONAL_KEYS = ("products", "details")
 COMPONENT_KEYS = ("row", "name", "formula", "cas", "source_experiment_ref",
-                  "source_experiment_code", "molfile", "actual", "planned")
+                  "source_experiment_code", "molfile", "actual", "planned",
+                  "eln_smiles", "mw", "concentration", "concentration_unit", "density",
+                  "comment", "remaining_percent", "container", "container_code",
+                  "chemical_ref", "hazard_codes", "h_statements", "p_statements")
+#: Keys of a Component that may be left out (stored as null).
+COMPONENT_OPTIONAL_KEYS = COMPONENT_KEYS[9:]
+PRODUCT_KEYS = ("row", "name", "formula", "cas", "molfile", "eln_smiles", "mw", "eq",
+                "n", "n_unit", "m", "m_unit", "grade", "yield_analytical", "yield_isolated",
+                "comment", "lot_no", "hazard_codes", "h_statements", "p_statements")
 AMOUNT_KEYS = ("eq", "n", "n_unit", "m", "m_unit", "v", "v_unit")
 SOLVENT_KEYS = ("name", "volume", "unit")
+DETAILS_KEYS = ("title", "carried_out_by", "created", "lab_journal", "project",
+                "reaction_type", "reaction_status", "document_status", "duration",
+                "pressure", "pressure_unit", "pressure_at_temperature",
+                "pressure_at_temperature_unit", "gas", "product_retained", "procedure",
+                "observation", "theoretical_background", "safety")
+#: Details texts that are "long text" (line breaks allowed, MAX_REACTION_LONG_TEXT).
+DETAILS_LONG_TEXTS = ("procedure", "observation", "theoretical_background")
+SAFETY_KEYS = ("overnight", "reflux", "heating_stirring", "vacuum_pump", "cryostat",
+               "gas_pressure", "gas_pressure_unit", "room", "hood", "electrical_other", "special_risks",
+               "how_to_quench", "notes")
+SAFETY_FLAGS = ("overnight", "reflux", "heating_stirring", "vacuum_pump", "cryostat")
+SAFETY_LONG_TEXTS = ("special_risks", "how_to_quench", "notes")
+#: Keys the host adds to what it stores (never accepted in a request).
+DERIVED_SMILES_KEY = "smiles"
+DERIVED_REACTION_SMILES_KEY = "reaction_smiles"
 
 #: ``route``: the document text is returned only up to this size.
 MAX_ROUTE_CDXML_CHARS = 700_000
@@ -1142,6 +1243,10 @@ def _params_read_pdf(p: _Params) -> dict[str, Any]:
     }
 
 
+#: ``details.created`` of ``set_reaction``: local time with its UTC offset.
+_CREATED = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}")
+
+
 class _ReactionReader:
     """Validates the ``reaction`` object of ``set_reaction`` (see "Reactions")
     and returns a clean copy with every documented key present."""
@@ -1202,18 +1307,110 @@ class _ReactionReader:
                         else self.number(item, f"{where}.{key}"))
         return out
 
-    def component(self, value: object, where: str) -> dict[str, Any]:
-        raw = self.obj(value, where, COMPONENT_KEYS)
+    def flag(self, value: object, where: str) -> bool | None:
+        if value is None or isinstance(value, bool):
+            return value
+        raise self.fail(where, "must be true, false or null.")
+
+    def long_text(self, value: object, where: str) -> str | None:
+        """A "long text": line breaks and tabs kept (newlines as "\\n"),
+        surrounding blank space removed; empty -> None."""
+        text = self.text(value, where, multiline=True, max_len=MAX_REACTION_LONG_TEXT)
+        if text is None:
+            return None
+        return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+    def row(self, raw: dict[str, Any], where: str) -> int:
         row = raw.get("row")
         if isinstance(row, bool) or not isinstance(row, int) or not 1 <= row <= MAX_PRODUCT_INDEX:
             raise self.fail(f"{where}.row", f"must be a whole number from 1 to {MAX_PRODUCT_INDEX}.")
-        out: dict[str, Any] = {"row": row}
+        return row
+
+    def molfile(self, value: object, where: str) -> str | None:
+        return self.text(value, where, multiline=True, max_len=MAX_STRUCTURE_CHARS)
+
+    _COMPONENT_NUMBERS = ("mw", "concentration", "density", "remaining_percent")
+
+    def component(self, value: object, where: str) -> dict[str, Any]:
+        raw = self.obj(value, where, COMPONENT_KEYS)
+        out: dict[str, Any] = {"row": self.row(raw, where)}
         for key in ("name", "formula", "cas", "source_experiment_ref", "source_experiment_code"):
             out[key] = self.text(raw.get(key), f"{where}.{key}")
-        out["molfile"] = self.text(raw.get("molfile"), f"{where}.molfile", multiline=True,
-                                   max_len=MAX_STRUCTURE_CHARS)
+        out["molfile"] = self.molfile(raw.get("molfile"), f"{where}.molfile")
         out["actual"] = self.amounts(raw.get("actual"), f"{where}.actual")
         out["planned"] = self.amounts(raw.get("planned"), f"{where}.planned")
+        for key in COMPONENT_OPTIONAL_KEYS:
+            out[key] = (self.number(raw.get(key), f"{where}.{key}") if key in self._COMPONENT_NUMBERS
+                        else self.text(raw.get(key), f"{where}.{key}", max_len=self._max_len(key)))
+        return out
+
+    @staticmethod
+    def _max_len(key: str) -> int:
+        """A SMILES may be longer than other one-line texts."""
+        return MAX_REACTION_LONG_TEXT if key == "eln_smiles" else MAX_REACTION_TEXT
+
+    _PRODUCT_NUMBERS = ("mw", "eq", "n", "m", "grade", "yield_analytical", "yield_isolated")
+
+    def product(self, value: object, where: str) -> dict[str, Any]:
+        raw = self.obj(value, where, PRODUCT_KEYS)
+        out: dict[str, Any] = {"row": self.row(raw, where)}
+        for key in PRODUCT_KEYS[1:]:
+            item = raw.get(key)
+            if key == "molfile":
+                out[key] = self.molfile(item, f"{where}.molfile")
+            elif key in self._PRODUCT_NUMBERS:
+                out[key] = self.number(item, f"{where}.{key}")
+            else:
+                out[key] = self.text(item, f"{where}.{key}", max_len=self._max_len(key))
+        return out
+
+    def created(self, value: object, where: str) -> str | None:
+        text = self.text(value, where)
+        if text is None:
+            return None
+        ok = _CREATED.fullmatch(text) is not None
+        if ok:
+            try:
+                datetime.fromisoformat(text)
+            except ValueError:
+                ok = False
+        if not ok:
+            raise self.fail(where, "must look like 2026-11-18T18:48:23+01:00 (local time with "
+                                   "its offset) or be null.")
+        return text
+
+    def safety(self, value: object, where: str) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        raw = self.obj(value, where, SAFETY_KEYS)
+        out: dict[str, Any] = {}
+        for key in SAFETY_KEYS:
+            item, at = raw.get(key), f"{where}.{key}"
+            out[key] = (self.flag(item, at) if key in SAFETY_FLAGS
+                        else self.long_text(item, at) if key in SAFETY_LONG_TEXTS
+                        else self.text(item, at))
+        return out
+
+    def details(self, value: object, where: str) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        raw = self.obj(value, where, DETAILS_KEYS)
+        missing = [k for k in DETAILS_KEYS if k not in raw]
+        if missing:
+            raise self.fail(where, f"lacks the key(s): {', '.join(missing)} (null is allowed).")
+        out: dict[str, Any] = {}
+        for key in DETAILS_KEYS:
+            item, at = raw[key], f"{where}.{key}"
+            if key == "created":
+                out[key] = self.created(item, at)
+            elif key == "product_retained":
+                out[key] = self.flag(item, at)
+            elif key == "safety":
+                out[key] = self.safety(item, at)
+            elif key in DETAILS_LONG_TEXTS:
+                out[key] = self.long_text(item, at)
+            else:
+                out[key] = self.text(item, at)
         return out
 
     def solvent(self, value: object, where: str) -> dict[str, Any]:
@@ -1234,6 +1431,8 @@ class _ReactionReader:
                           for i, v in enumerate(self.items(raw["reactants"], ".reactants"))],
             "reagents": [self.component(v, f".reagents[{i}]")
                          for i, v in enumerate(self.items(raw["reagents"], ".reagents"))],
+            "products": [self.product(v, f".products[{i}]")
+                         for i, v in enumerate(self.items(raw.get("products", []), ".products"))],
             "solvents": [self.solvent(v, f".solvents[{i}]")
                          for i, v in enumerate(self.items(raw["solvents"], ".solvents"))],
             "temperature": self.text(raw.get("temperature"), ".temperature"),
@@ -1251,6 +1450,7 @@ class _ReactionReader:
         if shown is not None and shown not in AMOUNTS_SHOWN:
             raise self.fail(".amounts_shown", f"must be one of {', '.join(AMOUNTS_SHOWN)} or null.")
         out["amounts_shown"] = shown
+        out["details"] = self.details(raw.get("details"), ".details")
         return out
 
 

@@ -117,6 +117,7 @@ describe("constants mirrored from src/compound_registry/protocol.py", () => {
         "MAX_PAGE_SIZE",
         "MAX_PDF_BYTES",
         "MAX_PRODUCT_INDEX",
+        "MAX_REACTION_LONG_TEXT",
         "MAX_REACTION_NUMBER",
         "MAX_REACTION_ROWS",
         "MAX_REACTION_TEXT",

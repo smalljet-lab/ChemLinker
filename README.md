@@ -398,6 +398,27 @@ missing IDs exactly as they were.
 **To restore a backup:** close the browsers and MestReNova, copy the backup
 file to the place of `registry.sqlite`, then run `compound-registry recover`.
 
+**Reaction data.** For every experiment with a product that has an ID, the
+database keeps what the experiment page shows. That covers the reactants,
+reagents, products and solvents with their SMILES and amounts. It also covers
+the conditions, the created date and the other experiment fields, the
+procedure and observation texts, and the lab-safety fields. Phone numbers are
+never stored. The data is refreshed whenever you open the saved experiment in
+the browser. Two read-only tables (SQL views) show it in any SQLite program,
+for example DB Browser for SQLite:
+
+- `reaction_overview`: one row per experiment (ELN number, created date,
+  title, type, status, IDs registered in it, reaction SMILES, conditions,
+  procedure).
+- `reaction_components`: one row per reactant, reagent, product and solvent
+  (SMILES, molar mass, eq, n, m, V, yields, lot no., hazards). A product row
+  has `registered` = 1 and its `full_id` when it has an ID, and `registered`
+  = 0 with no ID when it has none.
+
+The complete record of one experiment, as JSON, is in the `data` column of
+the `reactions` table. `compound-registry reaction <ELN number>` prints it as
+text, and `--json` prints all of it.
+
 ### The command-line tool
 
 The installer creates the tool inside the project folder:
