@@ -53,6 +53,7 @@ import {
   type YieldRow,
   type YieldsResult,
 } from "../shared/protocol";
+import { isPublicationState, isPublicationsResult, isSetPublicationResult, readPublicationHolder } from "../shared/publication-guards";
 
 type Rec = Record<string, unknown>;
 
@@ -675,6 +676,12 @@ export function isResultOf<K extends Op>(op: K, value: unknown, protocolVersion:
       return isRouteResult(value);
     case "set_limiting":
       return isSetLimitingResult(value);
+    case "publication":
+      return isPublicationState(value);
+    case "set_publication":
+      return isSetPublicationResult(value);
+    case "publications":
+      return isPublicationsResult(value);
     default:
       return false;
   }
@@ -687,6 +694,8 @@ export function readReply(value: unknown): BackgroundReply | null {
   if (value.ok === false && isHostError(value.error)) {
     const error: HostError = { code: value.error.code, message: value.error.message };
     if (isString(value.error.existing_id)) error.existing_id = value.error.existing_id;
+    const holder = readPublicationHolder(value.error.holder);
+    if (holder) error.holder = holder;
     return { ok: false, error };
   }
   return null;

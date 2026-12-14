@@ -81,3 +81,27 @@ class StorageError(RegistryError):
     """The database could not be opened, read or written."""
 
     code = "storage_error"
+
+
+class PublicationTakenError(RegistryError):
+    """``set_publication``: another, active batch of the same stereo variant is
+    already selected for publication. ``holder`` is that batch as
+    ``{"id", "experiment_ref", "experiment_code", "experiment_url"}``."""
+
+    code = "publication_taken"
+
+    def __init__(self, message: str, holder: dict | None = None):
+        super().__init__(message)
+        self.holder = holder
+
+    def to_dict(self) -> dict:
+        d = super().to_dict()
+        if self.holder is not None:
+            d["holder"] = dict(self.holder)
+        return d
+
+
+class BatchRetiredError(RegistryError):
+    """A retired batch cannot be selected for publication."""
+
+    code = "batch_retired"

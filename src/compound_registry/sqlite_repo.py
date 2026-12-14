@@ -20,8 +20,8 @@ Design notes
 * Experiment references are stripped of surrounding whitespace everywhere.
 * Schema 1 has two kinds of tables. ``meta``, ``cores``, ``stereos``,
   ``batches`` and ``events`` are permanent and required: an existing registry
-  that lacks one of them is damaged. ``names``, ``spectra``, ``yields`` and
-  ``reactions`` are annotation tables: their rows may change or disappear,
+  that lacks one of them is damaged. ``names``, ``spectra``, ``yields``,
+  ``reactions`` and ``publication`` are annotation tables: their rows may change or disappear,
   every change appends an event, and a registry that lacks one of them (or one
   of their columns listed in ``_ANNOTATION_COLUMNS``) gets it on open.
 * ``names`` holds at most one name (meant for the IUPAC name) per stereo
@@ -45,6 +45,12 @@ Design notes
   chose for the experiment (``set_limiting``; both NULL = automatic); they are
   never touched by ``set_reaction`` (a choice survives every refresh of the
   reaction), and every change appends a ``limiting_set`` event.
+* ``publication`` holds the "for_publi" tick and the characterisation data of
+  a batch for a publication (see protocol.py, "Publication data"): at most one
+  row per batch, ``data`` canonical JSON or NULL. A partial unique index
+  (``publication_one_per_variant``) allows only one selected row per
+  ``core_stereo_id``. Rows are never deleted. Event: ``publication_set``
+  (``full_id``, ``selected``, ``data_sha256``).
 * The views ``reaction_overview`` and ``reaction_components``
   (:data:`VIEW_STATEMENTS`) show the stored reactions as plain rows for any
   SQLite program. They hold no data, are not part of the schema version, and
@@ -94,10 +100,12 @@ from typing import Any, Callable, Iterable, Iterator, Sequence
 from . import __version__
 from .config import Config
 from .errors import (
+    BatchRetiredError,
     ChemistryError,
     FormatMismatchError,
     IdOverflowError,
     NotFoundError,
+    PublicationTakenError,
     RegistryError,
     SlotConflictError,
     StorageError,
@@ -256,7 +264,16 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     limiting_row     INTEGER,
     limiting_name    TEXT
 )""",
+    """CREATE TABLE IF NOT EXISTS publication (
+    full_id         TEXT PRIMARY KEY REFERENCES batches(full_id),
+    core_stereo_id  TEXT NOT NULL,
+    selected        INTEGER NOT NULL CHECK (selected IN (0, 1)),
+    data            TEXT CHECK (data IS NULL OR json_valid(data)),
+    updated_at      TEXT NOT NULL
+)""",
     # --- indexes -------------------------------------------------------------
+    """CREATE UNIQUE INDEX IF NOT EXISTS publication_one_per_variant
+    ON publication(core_stereo_id) WHERE selected = 1""",
     """CREATE UNIQUE INDEX IF NOT EXISTS batches_active_slot
     ON batches(experiment_ref, product_index) WHERE retired_at IS NULL""",
     """CREATE UNIQUE INDEX IF NOT EXISTS batches_active_compound
@@ -383,12 +400,30 @@ SCHEMA_OBJECTS = frozenset(_OBJECT_NAME.match(statement).group(1)  # type: ignor
 
 # Permanent tables: a registry that lacks one of them has lost data.
 _TABLES = ("meta", "cores", "stereos", "batches", "events")
-_SCHEMA_TABLES = frozenset(_TABLES) | {"names", "spectra", "yields", "reactions"}
+_SCHEMA_TABLES = frozenset(_TABLES) | {"names", "spectra", "yields", "reactions", "publication"}
 
 NAME_EVENTS = ("name_set", "name_removed")
 SPECTRUM_EVENT = "spectrum_recorded"
 YIELD_EVENTS = ("yield_set", "yield_removed")
 _YIELD_SELECT = "SELECT full_id, isolated, analytical, updated_at FROM yields"
+PUBLICATION_EVENT = "publication_set"
+_PUBLICATION_SELECT = ("SELECT p.full_id, p.core_stereo_id, p.selected, p.data, p.updated_at "
+                       "FROM publication AS p")
+#: One batch with its stereo variant, its (newest) experiment data, its name and
+#: its stored publication row (all p.* are NULL without one).
+_PUBLICATION_BATCH_SELECT = """
+SELECT b.full_id, s.core_stereo_id, b.experiment_ref, b.product_index,
+       b.retired_at IS NOT NULL AS retired, s.stereo_mode, s.molfile, n.name,
+       (SELECT x.experiment_code FROM batches AS x WHERE x.experiment_ref = b.experiment_ref
+          AND x.experiment_code IS NOT NULL ORDER BY x.batch_id DESC LIMIT 1) AS experiment_code,
+       (SELECT x.experiment_url FROM batches AS x WHERE x.experiment_ref = b.experiment_ref
+          AND x.experiment_url IS NOT NULL ORDER BY x.batch_id DESC LIMIT 1) AS experiment_url,
+       p.full_id AS p_id, p.selected, p.data, p.updated_at
+FROM batches AS b
+JOIN stereos AS s ON s.core_no = b.core_no AND s.stereo_no = b.stereo_no
+LEFT JOIN names AS n ON n.core_stereo_id = s.core_stereo_id
+LEFT JOIN publication AS p ON p.full_id = b.full_id
+"""
 REACTION_EVENT = "reaction_set"
 _REACTION_SELECT = ("SELECT experiment_ref, experiment_code, experiment_url, data, updated_at "
                     "FROM reactions")
@@ -1997,6 +2032,140 @@ ORDER BY b.batch_id"""
             d["yield"] = YieldRecord(y_id, iso, ana, at) if y_id is not None else None
             out.append(d)
         return out
+
+    # ------------------------------------------------------------------ publication
+    @staticmethod
+    def _publication_batch(row: sqlite3.Row) -> dict[str, Any]:
+        """A row of ``_PUBLICATION_BATCH_SELECT`` as a dict: ``full_id``,
+        ``core_stereo_id``, ``experiment_ref``, ``experiment_code``,
+        ``experiment_url``, ``product_index``, ``retired`` (bool),
+        ``stereo_mode``, ``molfile`` (of the stereo variant), ``name``,
+        ``selected`` (bool, False without a stored row), ``data`` (dict or
+        None) and ``updated_at`` (None without a stored row)."""
+        d = dict(row)
+        stored = d.pop("p_id") is not None
+        d["retired"] = bool(d["retired"])
+        d["selected"] = bool(d["selected"]) if stored else False
+        d["data"] = json.loads(d["data"]) if stored and d["data"] is not None else None
+        return d
+
+    def get_publication(self, full_id: str) -> dict[str, Any] | None:
+        """The batch ``full_id`` with its stored publication row (see
+        :meth:`_publication_batch` for the keys), or None for an unknown
+        batch."""
+        if not isinstance(full_id, str):
+            return None
+        with self._guard("read a publication"):
+            row = self._require().execute(f"{_PUBLICATION_BATCH_SELECT} WHERE b.full_id = ?",
+                                          (full_id.strip(),)).fetchone()
+        return self._publication_batch(row) if row is not None else None
+
+    def publication_holder(self, core_stereo_id: str,
+                           exclude_full_id: str | None = None) -> dict[str, Any] | None:
+        """The non-retired batch of this stereo variant that is selected for
+        publication (other than ``exclude_full_id``), as in
+        :meth:`get_publication`, or None."""
+        sql = (f"{_PUBLICATION_BATCH_SELECT} WHERE p.selected = 1 AND b.retired_at IS NULL "
+               "AND s.core_stereo_id = ? AND b.full_id IS NOT ?")
+        with self._guard("read a publication"):
+            row = self._require().execute(sql, (core_stereo_id, exclude_full_id)).fetchone()
+        return self._publication_batch(row) if row is not None else None
+
+    def list_publications(self, selected_only: bool = False) -> list[dict[str, Any]]:
+        """Every batch that has a stored publication row (ticked or with data),
+        or only the selected ones, as in :meth:`get_publication`, oldest
+        batch first."""
+        where = "WHERE p.selected = 1" if selected_only else "WHERE p.full_id IS NOT NULL"
+        with self._guard("read publications"):
+            rows = self._require().execute(
+                f"{_PUBLICATION_BATCH_SELECT} {where} ORDER BY b.batch_id").fetchall()
+        return [self._publication_batch(r) for r in rows]
+
+    def set_publication(self, full_id: str, selected: bool,
+                        data: dict[str, Any] | None) -> tuple[dict[str, Any] | None, bool]:
+        """Store the "for_publi" tick and, unless ``data`` is None (keep what
+        is stored), the publication data of a batch; ``data`` must be a JSON
+        object already cleaned by ``publication.clean_publication_data``. A row
+        is only created when there is something to store (``selected`` or
+        ``data``). Returns ``(the stored row as in get_publication or None,
+        changed)``; nothing is written when exactly this is stored already.
+
+        ``selected`` true while another NON-RETIRED batch of the stereo variant
+        is selected raises ``PublicationTakenError`` (``holder`` filled, nothing
+        written); while a RETIRED batch holds it, that one is unselected first
+        (its own event) in the same transaction. A retired batch itself cannot
+        be selected (``BatchRetiredError``). Unknown ``full_id`` ->
+        ``NotFoundError``. Every change appends one ``publication_set`` event
+        (``full_id``, ``selected``, ``data_sha256`` of the stored JSON or
+        None)."""
+        if not isinstance(full_id, str) or not full_id.strip():
+            raise _invalid("An ID is required.")
+        if not isinstance(selected, bool):
+            raise _invalid("'selected' must be true or false.")
+        if data is not None and not isinstance(data, dict):
+            raise _invalid("The publication data must be an object or None.")
+        full_id = full_id.strip()
+        new_json = canonical_json(data) if data is not None else None
+        with self._guard("store a publication"), self._transaction() as c:
+            batch = c.execute(
+                "SELECT s.core_stereo_id, b.retired_at IS NOT NULL FROM batches AS b "
+                "JOIN stereos AS s ON s.core_no = b.core_no AND s.stereo_no = b.stereo_no "
+                "WHERE b.full_id = ?", (full_id,)).fetchone()
+            if batch is None:
+                raise NotFoundError(f"No batch {full_id!r} is registered.")
+            core_stereo_id, retired = batch[0], bool(batch[1])
+            old = c.execute(f"{_PUBLICATION_SELECT} WHERE p.full_id = ?", (full_id,)).fetchone()
+            now = self._timestamp()
+            changed = False
+            if selected:
+                if retired:
+                    raise BatchRetiredError(
+                        f"{full_id} is retired, so it cannot be selected for a publication.")
+                rival = c.execute(
+                    "SELECT p.full_id, p.data, b.retired_at IS NOT NULL, b.experiment_ref, "
+                    "b.experiment_code, b.experiment_url FROM publication AS p "
+                    "JOIN batches AS b ON b.full_id = p.full_id "
+                    "WHERE p.core_stereo_id = ? AND p.selected = 1 AND p.full_id != ?",
+                    (core_stereo_id, full_id)).fetchone()
+                if rival is not None:
+                    if not rival[2]:
+                        holder = {"id": rival[0], "experiment_ref": rival[3],
+                                  "experiment_code": rival[4], "experiment_url": rival[5]}
+                        raise PublicationTakenError(
+                            f"{rival[0]} is already selected for a publication for "
+                            f"{core_stereo_id}; only one batch of a stereo variant can be. "
+                            f"Untick {rival[0]} first.", holder=holder)
+                    c.execute("UPDATE publication SET selected = 0, updated_at = ? "
+                              "WHERE full_id = ?", (now, rival[0]))
+                    self._insert_event(c, now, PUBLICATION_EVENT, None, {
+                        "full_id": rival[0], "selected": False,
+                        "data_sha256": self._sha256(rival[1])})
+                    changed = True
+            old_selected = bool(old[2]) if old is not None else False
+            old_json = old[3] if old is not None else None
+            if new_json is None:
+                new_json = old_json                    # data None keeps what is stored
+            if old is None and not selected and new_json is None:
+                return None, changed
+            if old is not None and old_selected == selected and old_json == new_json:
+                pass
+            else:
+                c.execute("INSERT INTO publication(full_id, core_stereo_id, selected, data, "
+                          "updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(full_id) DO UPDATE SET "
+                          "selected = excluded.selected, data = excluded.data, "
+                          "updated_at = excluded.updated_at",
+                          (full_id, core_stereo_id, int(selected), new_json, now))
+                self._insert_event(c, now, PUBLICATION_EVENT, None, {
+                    "full_id": full_id, "selected": selected,
+                    "data_sha256": self._sha256(new_json)})
+                changed = True
+            row = c.execute(f"{_PUBLICATION_BATCH_SELECT} WHERE b.full_id = ?",
+                            (full_id,)).fetchone()
+        return self._publication_batch(row), changed
+
+    @staticmethod
+    def _sha256(text: str | None) -> str | None:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest() if text is not None else None
 
     # ------------------------------------------------------------------ reactions
     @staticmethod

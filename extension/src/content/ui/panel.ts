@@ -18,7 +18,8 @@
 import type { ProductSource, SkippedProduct, SourceState } from "../../shared/adapter";
 import { REGISTRY_CHANGED, type BackgroundReply, type Op, type ParamsByOp } from "../../shared/protocol";
 import { EXTENSION_VERSION } from "../../shared/site";
-import { CardController } from "../card-state";
+import { CardController, yieldBatch } from "../card-state";
+import { PublicationController } from "../publication-state";
 import { ReactionCapture, type ReactionBridge } from "../reaction-capture";
 import type { HostClient, OpenReply } from "../host-client";
 import { generatorLabel, NameEditor } from "../name-edit";
@@ -87,6 +88,8 @@ interface CardEntry {
   /** The card's own "Details" toggle; kept across re-renders. */
   detailsOpen: boolean;
   names: NameEditor;
+  /** "for_publi" of the card's batch (loads once per batch ID). */
+  publication: PublicationController;
 }
 
 interface CardList {
@@ -418,11 +421,16 @@ export function mountPanel(deps: PanelDeps): PanelHandle {
       const activeKey = inside ? (active.dataset?.key ?? null) : null;
       // A text input keeps its caret across the re-render.
       const selection =
-        inside && active instanceof HTMLInputElement && active.type === "text"
+        inside && ((active instanceof HTMLInputElement && active.type === "text") || active instanceof HTMLTextAreaElement)
           ? { start: active.selectionStart, end: active.selectionEnd }
           : null;
+      entry.publication.setBatch(yieldBatch(entry.controller.state)?.full_id ?? null);
+      // A control removed by this render is not a field the user left (no blur flush).
+      entry.publication.rendering = true;
+      try {
       renderCard(entry.element, entry.controller, entry.label, { doc, copyText, announce }, {
         advanced: alwaysAdvanced || advancedOpen,
+        publication: entry.publication,
         details: {
           open: entry.detailsOpen,
           toggle: () => {
@@ -447,6 +455,9 @@ export function mountPanel(deps: PanelDeps): PanelHandle {
           generateName: (target, replace) => generateName(entry, target, replace, false),
         },
       });
+      } finally {
+        entry.publication.rendering = false;
+      }
       // A control the name editor asked for (after Edit / Save / Cancel), else the one that had focus.
       const requested = entry.names.takeFocusKey();
       const focusKey = requested ?? activeKey;
@@ -454,7 +465,7 @@ export function mountPanel(deps: PanelDeps): PanelHandle {
         for (const node of Array.from(entry.element.querySelectorAll<HTMLElement>("[data-key]"))) {
           if (node.dataset.key === focusKey && !(node as HTMLButtonElement).disabled) {
             node.focus();
-            if (requested === null && selection && node instanceof HTMLInputElement) {
+            if (requested === null && selection && (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)) {
               node.setSelectionRange(selection.start, selection.end);
             }
             break;
@@ -484,8 +495,14 @@ export function mountPanel(deps: PanelDeps): PanelHandle {
         controller: undefined as unknown as CardController,
         detailsOpen: false,
         names: undefined as unknown as NameEditor,
+        publication: undefined as unknown as PublicationController,
       };
       entry.names = new NameEditor(client, { onChange: () => rerender(entry), announce });
+      entry.publication = new PublicationController(
+        client,
+        { onChange: () => rerender(entry), announce },
+        deps.schedule ? { schedule: deps.schedule } : {},
+      );
       entry.controller = new CardController(
         client,
         {
@@ -551,6 +568,7 @@ export function mountPanel(deps: PanelDeps): PanelHandle {
           continue;
         }
         entry.controller.dispose();
+        entry.publication.dispose();
         entries.delete(index);
       }
       currentSkipped = state.skipped ?? [];
@@ -585,7 +603,10 @@ export function mountPanel(deps: PanelDeps): PanelHandle {
         return { total: currentProducts.length + currentSkipped.length, withoutId };
       },
       destroy: () => {
-        for (const entry of entries.values()) entry.controller.dispose();
+        for (const entry of entries.values()) {
+          entry.controller.dispose();
+          entry.publication.dispose();
+        }
         entries.clear();
       },
     };

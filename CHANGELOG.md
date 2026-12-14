@@ -5,6 +5,34 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
+## [0.14.0] - 2026-12-14
+
+### Added
+
+- **"for_publi": characterisation data for a publication.** A product card in
+  the panel that has a compound ID gets a **for_publi** tick box. Ticked, it
+  shows a form whose fields are saved automatically in the registry (the ELN
+  is not changed):
+  - HRMS: method (ESI, APCI, EI), ion type (five positive, five negative) and
+    the found m/z. The formula of M, the ion's formula, the calculated m/z
+    and the deviation in ppm are shown beside them.
+  - Rf with up to three eluent solvents and their ratio.
+  - IR peaks.
+  - Specific optical rotation [α]D (value, temperature, concentration,
+    solvent), only for a chiral compound. For an achiral, racemic or
+    undefined stereo variant it is greyed with the reason.
+  - Appearance (physical state and color) and melting point, which is only
+    required for solids.
+
+  Only one batch of a stereo variant can be marked. On the card of another
+  batch the tick box is greyed and names the batch and experiment that hold
+  it. Unticking keeps the data.
+- **Publication table in the catalogue.** A new **Publication** view lists
+  every marked batch in a sortable table: entered data in green, missing data
+  in red (saying what is missing), not required in grey. It has a filter,
+  "Only incomplete", **Copy table** and **Download CSV**.
+- Command line: `compound-registry publications [--all] [--json] [TEXT]`.
+
 ## [0.13.0] - 2026-12-14
 
 ### Added

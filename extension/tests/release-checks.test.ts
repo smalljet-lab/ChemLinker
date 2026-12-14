@@ -129,6 +129,12 @@ describe("constants mirrored from src/compound_registry/protocol.py", () => {
         "MAX_STRUCTURE_CHARS",
         "MAX_YIELD_PAGE_SIZE",
         "MAX_YIELD_PERCENT",
+        "MAX_ELUENT_SOLVENTS",
+        "MAX_PUBLICATION_TEXT",
+        "MAX_IR_TEXT",
+        "MAX_MZ",
+        "MAX_ROTATION",
+        "MAX_PUBLICATION_PAGE_SIZE",
         "MIN_IMAGE_SIDE",
         "PDF_CHUNK_BYTES",
         "PROTOCOL_VERSION",
@@ -138,6 +144,28 @@ describe("constants mirrored from src/compound_registry/protocol.py", () => {
 
   it.each(mirrored)("%s has the same value on both sides", (name, value) => {
     expect(value).toBe(assigned.get(name));
+  });
+
+  it("publication (for_publi) tuples, ions and masses are the same on both sides", () => {
+    expect(tuple("HRMS_METHODS")).toEqual([...protocol.HRMS_METHODS]);
+    expect(tuple("APPEARANCE_STATES")).toEqual([...protocol.APPEARANCE_STATES]);
+    expect(tuple("MP_REQUIRED_STATES")).toEqual([...protocol.MP_REQUIRED_STATES]);
+    expect(tuple("APPEARANCE_COLORS")).toEqual([...protocol.APPEARANCE_COLORS]);
+    expect(tuple("PUBLICATION_GROUPS")).toEqual([...protocol.PUBLICATION_GROUPS]);
+    expect(tuple("OPTICAL_STATUSES")).toEqual([...protocol.OPTICAL_STATUSES]);
+    // HRMS_IONS: one line per ion, `"KEY": ("label", charge, {"El": n, ...}),`
+    const ions = [...python.matchAll(/^\s*"(M[^"]*)": \("([^"]*)", (-?1), \{([^}]*)\}\),$/gm)].map((m) => {
+      const delta = Object.fromEntries([...m[4]!.matchAll(/"([A-Za-z]+)": (-?\d+)/g)].map((d) => [d[1]!, Number(d[2])]));
+      const label = m[2]!.replace(/\\u([0-9a-f]{4})/g, (_x, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+      return [m[1]!, { label, charge: Number(m[3]), delta }] as const;
+    });
+    expect(Object.fromEntries(ions)).toEqual(protocol.HRMS_IONS);
+    expect(ions.map(([k]) => k)).toEqual(protocol.HRMS_ION_KEYS);
+    const masses = /^ION_ELEMENT_MASSES = \{([^}]*)\}/m.exec(python);
+    expect(masses).not.toBeNull();
+    const pyMasses = Object.fromEntries([...masses![1]!.matchAll(/"([A-Za-z]+)": ([\d.]+)/g)].map((m) => [m[1]!, Number(m[2])]));
+    expect(pyMasses).toEqual(protocol.ION_ELEMENT_MASSES);
+    expect(Number(/^ELECTRON_MASS = ([\d.]+)/m.exec(python)![1])).toBe(protocol.ELECTRON_MASS);
   });
 
   it("the extension sends only operations the host knows, and never retire", () => {

@@ -616,6 +616,37 @@ def cmd_yields(ctx: Context) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- publications
+
+def cmd_publications(ctx: Context) -> int:
+    """The batches selected for a publication ("for_publi"): experiment,
+    whether the characterisation is complete, and what is missing (read-only)."""
+    args = ctx.args
+    with ctx.service() as svc:
+        result = svc.publications(text=args.text, selected_only=not args.all, limit=None)
+    if ctx.json:
+        emit_json(result)
+        return 0
+    kind = "batch(es) with publication data" if args.all else "batch(es) selected for publication"
+    out(f"{result['total']} {kind}, {result['complete']} complete")
+    header = ("Full ID", "Experiment", "Selected", "Complete", "Missing")
+    rows = []
+    for item in result["items"]:
+        rows.append((
+            item["id"] + (" [RETIRED]" if item["retired"] else ""),
+            item["experiment_code"] or f"(key {item['experiment_ref']})",
+            "yes" if item["selected"] else "no",
+            "yes" if item["status"]["complete"] else "no",
+            ", ".join(m["label"] for m in item["status"]["missing"]),
+        ))
+    if rows:
+        widths = [max(len(r[i]) for r in [header, *rows]) for i in range(len(header) - 1)]
+        for r in [header, *rows]:
+            out(("  ".join(cell.ljust(w) for cell, w in zip(r, widths)) + "  " + r[-1]).rstrip())
+    _print_warnings(result["warnings"])
+    return 0
+
+
 # --------------------------------------------------------------------------- reactions / routes
 
 def _number_text(value: float | None) -> str:
@@ -1474,6 +1505,21 @@ def add_yields_parser(sub, common) -> None:
     p.set_defaults(handler=cmd_yields)
 
 
+def add_publications_parser(sub, common) -> None:
+    p = sub.add_parser("publications", parents=[common],
+                       help="list the batches selected for a publication",
+                       description="List the batches ticked 'for_publi' (one per stereo variant) "
+                                   "with their experiment, whether their characterisation data "
+                                   "(HRMS, Rf, IR, rotation, appearance, melting point) is "
+                                   "complete, and what is missing. Read-only.")
+    p.add_argument("text", nargs="?", metavar="TEXT",
+                   help="keep rows whose full ID, ELN number or name contains TEXT (ignoring "
+                        "case), or whose internal experiment key is TEXT")
+    p.add_argument("--all", action="store_true",
+                   help="also list batches that have data but are not (or no longer) selected")
+    p.set_defaults(handler=cmd_publications)
+
+
 def add_reaction_parser(sub, common) -> None:
     p = sub.add_parser("reaction", parents=[common],
                        help="show the reaction stored for an experiment",
@@ -1801,6 +1847,7 @@ COMMANDS: list[Callable[[Any, argparse.ArgumentParser], None]] = [
     add_name_parser,
     add_generate_names_parser,
     add_yields_parser,
+    add_publications_parser,
     add_reaction_parser,
     add_route_parser,
     add_limiting_parser,

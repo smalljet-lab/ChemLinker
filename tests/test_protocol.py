@@ -361,6 +361,7 @@ def test_constants_are_consistent():
     assert protocol.MAX_RESPONSE_BYTES < 1024 * 1024
     assert set(protocol.OPS) == {"ping", "analyze", "register", "retire", "find", "compounds",
                                  "set_name", "generate_name", "set_yield", "yields",
+                                 "publication", "set_publication", "publications",
                                  "compound_files", "read_pdf", "set_reaction", "route",
                                  "set_limiting", "recognition_status", "recognize",
                                  "describe_structures", "reaction_to_chemdraw"}

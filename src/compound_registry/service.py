@@ -80,6 +80,7 @@ from . import files as files_mod
 from . import journal as journal_mod
 from . import naming
 from . import protocol
+from . import publication as publication_mod
 from . import reaction_data
 from . import search
 from .config import CONFIG_FILENAME, Config, config_text, load_config, sync_folder_warning
@@ -1540,6 +1541,192 @@ class RegistryService:
         return {
             "total": len(items),
             "registry_total": registry_total,
+            "offset": offset,
+            "limit": limit if limit is not None else len(page),
+            "items": page,
+            "warnings": self._read_warnings(),
+        }
+
+    # ------------------------------------------------------------------ publication
+    @staticmethod
+    def _optical_status(row: dict[str, Any], warnings: list[str]) -> str:
+        """``chem.optical_activity`` of a repository row's stereo variant;
+        ``undefined`` (and a warning) when its drawing cannot be read."""
+        try:
+            return chem.optical_activity(row["molfile"], row["stereo_mode"])
+        except ChemistryError:
+            warnings.append(f"The drawing of {row['core_stereo_id']} could not be read, so it is "
+                            "not known whether an optical rotation is needed.")
+            return "undefined"
+
+    def _publication_state(self, row: dict[str, Any], warnings: list[str],
+                           optical: str | None = None) -> dict[str, Any]:
+        """Everything of a PublicationState except ``holder`` and ``warnings``
+        (protocol.py, "Publication data") for a repository row; texts about
+        what could not be computed are appended to ``warnings``. ``optical``:
+        the optical status when the caller has it already."""
+        cs = row["core_stereo_id"]
+        if optical is None:
+            optical = self._optical_status(row, warnings)
+        neutral = publication_mod.neutral_mass(row["molfile"])
+        if neutral is None:
+            warnings.append(f"The mass of {cs} could not be computed from its drawing, so the "
+                            "expected HRMS value cannot be shown.")
+        return {
+            "id": row["full_id"],
+            "core_stereo_id": cs,
+            "experiment_ref": row["experiment_ref"],
+            "experiment_code": row["experiment_code"],
+            "experiment_url": row["experiment_url"],
+            "product_index": row["product_index"],
+            "retired": row["retired"],
+            "selected": row["selected"],
+            "data": row["data"],
+            "updated_at": row["updated_at"],
+            "status": publication_mod.completeness(row["data"], optical),
+            "optical": {"status": optical, "label": protocol.OPTICAL_LABELS[optical]},
+            "neutral": neutral,
+        }
+
+    def _publication_full(self, row: dict[str, Any], service_warnings: list[str]) -> dict[str, Any]:
+        """A PublicationState: the parts, the holder and the warnings."""
+        warnings: list[str] = []
+        state = self._publication_state(row, warnings)
+        holder_row = None if row["selected"] else \
+            self.repo.publication_holder(row["core_stereo_id"], row["full_id"])
+        state["holder"] = None if holder_row is None else {
+            "id": holder_row["full_id"], "experiment_ref": holder_row["experiment_ref"],
+            "experiment_code": holder_row["experiment_code"],
+            "experiment_url": holder_row["experiment_url"]}
+        state["warnings"] = list(dict.fromkeys(service_warnings + warnings))
+        return state
+
+    def _require_publication_repo(self, action: str) -> None:
+        for method in ("get_publication", "set_publication", "list_publications",
+                       "publication_holder"):
+            if getattr(self.repo, method, None) is None:
+                raise RegistryError(f"This storage backend cannot {action}.", code="not_supported")
+
+    def publication(self, full_id: str) -> dict[str, Any]:
+        """Read-only: the PublicationState of a batch (protocol.py, "Publication
+        data"): its "for_publi" tick, stored data, completeness, optical status,
+        neutral mass and the other batch of the variant that holds the tick, if
+        any. A batch without a stored row is not selected and has no data.
+        ``NotFoundError`` for an unknown ID."""
+        if not isinstance(full_id, str) or not full_id.strip():
+            raise _invalid("An ID is required.")
+        self._require_publication_repo("store publication data")
+        fid = full_id.strip()
+        row = self.repo.get_publication(fid)
+        if row is None:
+            raise NotFoundError(f"No batch with ID {fid!r} exists.")
+        return self._publication_full(row, self._read_warnings())
+
+    def set_publication(self, full_id: str, selected: bool,
+                        data: dict[str, Any] | None) -> dict[str, Any]:
+        """Tick or untick "for_publi" for a batch and/or store its publication
+        data; returns the PublicationState as stored after the call plus
+        ``"changed"``.
+
+        ``data`` None keeps the stored data (unticking keeps it too); a dict is
+        validated and cleaned by :func:`publication.clean_publication_data`
+        (``invalid_argument`` when it breaks the rules). At most one non-retired
+        batch per CORE_STEREO is selected: ticking while another one is raises
+        ``PublicationTakenError`` (code ``publication_taken``, ``holder`` in
+        ``to_dict()``) and writes nothing; a RETIRED holder is unticked
+        automatically. A retired batch cannot be ticked (``batch_retired``).
+        ``NotFoundError`` for an unknown ID.
+
+        An annotation like a yield: written even while the guards block
+        registering, not in the issued-ID journal, recorded in the event log
+        (``publication_set``), automatic backup after a change.
+        """
+        if not isinstance(full_id, str) or not full_id.strip():
+            raise _invalid("An ID is required.")
+        if not isinstance(selected, bool):
+            raise _invalid("'selected' must be true or false.")
+        if data is not None:
+            try:
+                data = publication_mod.clean_publication_data(data)
+            except ValueError as exc:
+                raise _invalid(f"The publication data is not valid: {exc}") from None
+        self._require_publication_repo("store publication data")
+        fid = full_id.strip()
+        row, changed = self.repo.set_publication(fid, selected, data)
+        warnings = self._service_warnings()
+        if changed:
+            backup = self._backup_after_write()
+            if backup["warning"]:
+                warnings.append(backup["warning"])
+        if row is None:       # nothing worth storing: report the batch as it is
+            row = self.repo.get_publication(fid)
+        state = self._publication_full(row, warnings)
+        state["changed"] = bool(changed)
+        return state
+
+    def publications(self, text: str | None = None, selected_only: bool = True, offset: int = 0,
+                     limit: int | None = protocol.MAX_PUBLICATION_PAGE_SIZE) -> dict[str, Any]:
+        """Read-only: the batches selected for a publication (or, with
+        ``selected_only`` False, every batch that has a stored publication row:
+        ticked or with data), one page at a time; returns ``{"total",
+        "complete", "offset", "limit", "items", "warnings"}`` as protocol.py,
+        "Publication data" describes. ``items`` are PublicationRows (a
+        PublicationState without ``holder``, plus ``name``).
+
+        Ordered by ELN number (digit runs compared as numbers; batches without
+        an ELN number last by their internal key), then product number, then
+        full ID. ``text`` keeps a row when it occurs (ignoring case) in the
+        full ID, the ELN number or the stored name, or equals the internal
+        experiment key. ``total`` counts the matching rows and ``complete``
+        how many of them are complete. ``limit`` None: all the rest (CLI).
+        """
+        text = self._search_text(text)
+        if not isinstance(selected_only, bool):
+            raise _invalid("'selected_only' must be true or false.")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise _invalid(f"offset must be a whole number >= 0, got {offset!r}.")
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)
+                                  or limit < 1):
+            raise _invalid(f"limit must be a whole number >= 1, got {limit!r}.")
+        self._require_publication_repo("list publication data")
+        rows = self.repo.list_publications(selected_only=selected_only)
+        if text is not None:
+            folded = text.casefold()
+            rows = [r for r in rows
+                    if r["experiment_ref"] == text
+                    or any(value and folded in value.casefold()
+                           for value in (r["experiment_code"], r["full_id"], r["name"]))]
+
+        def sort_key(r: dict[str, Any]) -> tuple[Any, ...]:
+            code, ref = r["experiment_code"], r["experiment_ref"]
+            if code:
+                return (0, _natural_key(code), code, _natural_key(ref), ref,
+                        r["product_index"], r["full_id"])
+            return (1, _natural_key(ref), ref, (), "", r["product_index"], r["full_id"])
+
+        rows.sort(key=sort_key)
+        # Completeness needs the optical status of every matching row; the
+        # rest (neutral mass, ...) is only computed for the page.
+        optical: dict[str, tuple[str, list[str]]] = {}
+        complete = 0
+        for r in rows:
+            if r["core_stereo_id"] not in optical:
+                found: list[str] = []
+                optical[r["core_stereo_id"]] = (self._optical_status(r, found), found)
+            if publication_mod.completeness(r["data"], optical[r["core_stereo_id"]][0])["complete"]:
+                complete += 1
+        page_rows = rows[offset:] if limit is None else rows[offset:offset + limit]
+        page = []
+        for r in page_rows:
+            status, found = optical[r["core_stereo_id"]]
+            warnings = list(found)
+            state = self._publication_state(r, warnings, optical=status)
+            state["warnings"] = list(dict.fromkeys(warnings))
+            state["name"] = r["name"]
+            page.append(state)
+        return {
+            "total": len(rows),
+            "complete": complete,
             "offset": offset,
             "limit": limit if limit is not None else len(page),
             "items": page,

@@ -104,7 +104,8 @@ from rdkit.Chem import AllChem, rdinchi
 from .errors import ChemistryError
 from .models import MODE_OVERRIDES, Normalized
 
-__all__ = ["normalize", "normalize_smiles", "MAX_STEREO_GROUPS", "KEY_ALGORITHM"]
+__all__ = ["normalize", "normalize_smiles", "optical_activity", "OPTICAL_STATUSES",
+           "MAX_STEREO_GROUPS", "KEY_ALGORITHM"]
 
 #: Version of the key recipe in this module. Increase it whenever a change could
 #: alter ``core_key``, ``stereo_key`` or ``stereo_mode`` for any input. The
@@ -200,6 +201,46 @@ def normalize_smiles(smiles: str, mode_override: str | None = None) -> Normalize
 # --------------------------------------------------------------------------
 # Parsing and validation
 # --------------------------------------------------------------------------
+
+#: Results of :func:`optical_activity`.
+OPTICAL_STATUSES = ("chiral", "achiral", "racemic", "undefined", "mixture")
+
+
+def optical_activity(molfile: str, stereo_mode: str) -> str:
+    """Whether a registered stereo variant should show an optical rotation.
+
+    ``molfile`` is the variant's stored drawing, ``stereo_mode`` its stored
+    mode (one of ``models.STEREO_MODES``). Display only: never part of a key.
+
+    ``"chiral"``     one enantiomer (or an enantioenriched set of
+                     diastereomers): mode ``abs``, ``partial`` or ``rel``
+                     (``rel`` = one of two enantiomers, unknown which) AND the
+                     drawing differs from its mirror image. A specific
+                     rotation is expected.
+    ``"achiral"``    no stereo at all (mode ``none``), or the drawing equals
+                     its mirror image (meso compounds, only E/Z double bonds).
+    ``"racemic"``    mode ``rac``.
+    ``"undefined"``  mode ``undefined`` (stereocentres drawn without wedges).
+    ``"mixture"``    mode ``mixed`` (several AND/OR groups).
+
+    Limits: chirality without a stereocentre or a drawn biaryl axis (planar
+    chirality, undrawn axes) is not detected; such a compound is "achiral".
+    Raises :class:`~compound_registry.errors.ChemistryError` for an unreadable
+    molfile when the mode alone does not decide.
+    """
+    if stereo_mode == "rac":
+        return "racemic"
+    if stereo_mode == "undefined":
+        return "undefined"
+    if stereo_mode == "mixed":
+        return "mixture"
+    if stereo_mode == "none":
+        return "achiral"
+    drawing = _Drawing(_parse_molblock(molfile))
+    if not drawing.centres and not drawing.axes:
+        return "achiral"
+    return "chiral" if drawing.member()[0] != drawing.mirror() else "achiral"
+
 
 def _check_mode(mode_override: str | None) -> None:
     if mode_override is not None and mode_override not in MODE_OVERRIDES:

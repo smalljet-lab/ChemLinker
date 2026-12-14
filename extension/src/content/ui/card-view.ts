@@ -16,6 +16,8 @@ import { experimentAnchor, renderErrorBox } from "./common";
 import { copyButton, renderDetailsList, renderNameRow } from "./details";
 import { readRegisterFolder } from "../validate";
 import { makeEl, type Child, type El } from "./dom";
+import type { PublicationController } from "../publication-state";
+import { renderPublication } from "./publication-view";
 
 export interface CardRenderContext {
   doc: Document;
@@ -292,6 +294,8 @@ export interface CardRenderOptions {
   /** Show the details behind "Advanced" (the details list then shows on every card, without its toggle). */
   advanced: boolean;
   details?: CardDetailsUi | null;
+  /** "for_publi" of the card's batch; kept by the panel across re-renders. */
+  publication?: PublicationController | null;
 }
 
 let detailsCounter = 0;
@@ -466,6 +470,7 @@ export function renderCard(
           ...detailsSection(el, controller, view, label, ctx, options),
         )
       : null,
+    options.publication ? renderPublication(el, options.publication) : null,
     ignoredBlock(el, controller, view),
     registration && registration.result.warnings.length > 0
       ? warningsBox(el, `Warnings for ${registration.result.id}`, registration.result.warnings)

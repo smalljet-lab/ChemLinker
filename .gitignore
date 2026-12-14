@@ -35,3 +35,4 @@ extension/local.config.json
 .playwright-mcp/
 samples/
 /tools/
+.venv-test/

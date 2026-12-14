@@ -265,3 +265,22 @@ table.import-table[aria-busy="true"] { opacity: 0.6; }
 .import-finding { color: #8c1a1a; }
 .import-finding strong { font-weight: 700; }
 .import-table tr.has-finding td:first-child { border-left: 3px solid #cf222e; }
+
+/* publication table: green = entered, red = missing, grey = not required (text colours >= 4.5:1 on their fill) */
+/* the publication table has ten columns: the page gets wider while it is shown */
+.app:has(#view-publication:not([hidden])) { max-width: 1800px; }
+table.publication-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.publication-table[aria-busy="true"] { opacity: 0.6; }
+.publication-table th, .publication-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.publication-table th { border-bottom: 2px solid var(--border); white-space: nowrap; }
+.publication-table .sort-btn { padding: 2px 4px; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 700; color: #3d444d; cursor: pointer; }
+.publication-table .sort-btn:hover { text-decoration: underline; }
+.publication-table .name { overflow-wrap: anywhere; min-width: 10em; }
+.publication-table .exp { white-space: nowrap; }
+.publication-table tr.retired-batch .link-btn { color: #6e7781; }
+.pub-cell { min-width: 9em; overflow-wrap: anywhere; }
+.pub-ok { background: #d1e7dd; color: #0f5132; }
+.pub-missing { background: #f8d7da; color: #842029; }
+.pub-na { background: #eef0f2; color: #4b535d; }
+.pub-mark { font-weight: 700; }
+.pub-partial { margin-top: 2px; font-size: 12px; font-style: italic; }

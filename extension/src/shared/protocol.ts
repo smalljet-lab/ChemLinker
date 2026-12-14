@@ -113,6 +113,9 @@ export type Op =
   | "set_reaction"
   | "route"
   | "set_limiting"
+  | "publication"
+  | "set_publication"
+  | "publications"
   | "recognition_status"
   | "recognize"
   | "describe_structures"
@@ -549,6 +552,171 @@ export interface ReactionToChemdrawParams {
   steps: ChemdrawStep[];
 }
 
+// ------------------------------------------------------------------ publication ("for_publi")
+// Contract: protocol.py, "Publication data". Keep both in step.
+
+export const HRMS_METHODS = ["ESI", "APCI", "EI"] as const;
+export type HrmsMethod = (typeof HRMS_METHODS)[number];
+
+export type HrmsIonKey = "M+H" | "M+Na" | "M+K" | "M+NH4" | "M+." | "M-H" | "M+Cl" | "M+HCOO" | "M+CH3COO" | "M-.";
+export interface HrmsIon {
+  /** Plain-text label, e.g. "[M+H]+". */
+  label: string;
+  charge: 1 | -1;
+  /** Element counts the ion adds (negative: removes) relative to M. */
+  delta: Readonly<Record<string, number>>;
+}
+/** Same order as protocol.HRMS_IONS: five positive, then five negative. */
+export const HRMS_IONS: Readonly<Record<HrmsIonKey, HrmsIon>> = {
+  "M+H": { label: "[M+H]+", charge: 1, delta: { H: 1 } },
+  "M+Na": { label: "[M+Na]+", charge: 1, delta: { Na: 1 } },
+  "M+K": { label: "[M+K]+", charge: 1, delta: { K: 1 } },
+  "M+NH4": { label: "[M+NH4]+", charge: 1, delta: { N: 1, H: 4 } },
+  "M+.": { label: "[M]+\u00b7", charge: 1, delta: {} },
+  "M-H": { label: "[M\u2212H]\u2212", charge: -1, delta: { H: -1 } },
+  "M+Cl": { label: "[M+Cl]\u2212", charge: -1, delta: { Cl: 1 } },
+  "M+HCOO": { label: "[M+HCOO]\u2212", charge: -1, delta: { C: 1, H: 1, O: 2 } },
+  "M+CH3COO": { label: "[M+CH3COO]\u2212", charge: -1, delta: { C: 2, H: 3, O: 2 } },
+  "M-.": { label: "[M]\u2212\u00b7", charge: -1, delta: {} },
+};
+export const HRMS_ION_KEYS = Object.keys(HRMS_IONS) as HrmsIonKey[];
+export const ION_ELEMENT_MASSES: Readonly<Record<string, number>> = {
+  H: 1.00782503223, C: 12.0, N: 14.00307400443, O: 15.99491461957,
+  Na: 22.989769282, K: 38.9637064864, Cl: 34.968852682,
+};
+export const ELECTRON_MASS = 0.000548579909;
+
+export const APPEARANCE_STATES = [
+  "crystalline solid", "solid", "powder", "amorphous solid", "foam", "wax", "gum", "oil", "thick oil", "liquid",
+] as const;
+export type AppearanceState = (typeof APPEARANCE_STATES)[number];
+/** States for which a melting point is required. */
+export const MP_REQUIRED_STATES: readonly AppearanceState[] = ["crystalline solid", "solid", "powder"];
+export const APPEARANCE_COLORS = [
+  "colorless", "white", "off-white", "beige", "pale yellow", "yellow", "orange", "red", "pink", "purple",
+  "blue", "green", "brown", "grey", "black",
+] as const;
+export type AppearanceColor = (typeof APPEARANCE_COLORS)[number];
+
+export const PUBLICATION_GROUPS = ["hrms", "rf", "ir", "rotation", "appearance", "melting_point"] as const;
+export type PublicationGroup = (typeof PUBLICATION_GROUPS)[number];
+export type GroupStatus = "ok" | "missing" | "not_required";
+
+export const OPTICAL_STATUSES = ["chiral", "achiral", "racemic", "undefined", "mixture"] as const;
+export type OpticalStatus = (typeof OPTICAL_STATUSES)[number];
+
+export const MAX_ELUENT_SOLVENTS = 3;
+export const MAX_PUBLICATION_TEXT = 200;
+export const MAX_IR_TEXT = 2000;
+export const MAX_MZ = 100_000;
+export const MAX_ROTATION = 10_000;
+export const MAX_PUBLICATION_PAGE_SIZE = 1000;
+
+export interface EluentRow {
+  solvent: string;
+  /** Parts, > 0; null when not given (allowed with a single solvent). */
+  ratio: number | null;
+}
+
+/** Every key required; values may be null. Limits: protocol.py, "Publication data". */
+export interface PublicationData {
+  hrms: { method: HrmsMethod | null; ion: HrmsIonKey | null; found: number | null };
+  rf: { value: number | null; eluent: EluentRow[] };
+  ir: string | null;
+  /** [alpha]D at the sodium D line; concentration in g/100 mL. */
+  rotation: { value: number | null; temperature: number | null; concentration: number | null; solvent: string | null };
+  appearance: { state: AppearanceState | null; color: AppearanceColor | null };
+  melting_point: { from: number | null; to: number | null; decomposes: boolean };
+}
+
+export interface MissingItem {
+  /** e.g. "hrms.found", "ir", "melting_point". */
+  key: string;
+  group: PublicationGroup;
+  /** Plain words, e.g. "HRMS found m/z". */
+  label: string;
+}
+
+export interface PublicationStatus {
+  complete: boolean;
+  groups: Record<PublicationGroup, GroupStatus>;
+  /** What is missing, in the contract's order (protocol.PUBLICATION_MISSING_LABELS). */
+  missing: MissingItem[];
+}
+
+export interface NeutralMass {
+  /** Hill formula of M (largest fragment), no charge sign. */
+  formula: string;
+  monoisotopic_mass: number;
+  charge: number;
+  /** Fragments of the whole drawing (2 for a salt: the counter ion is left out). */
+  fragments: number;
+}
+
+export interface PublicationHolder {
+  id: string;
+  experiment_ref: string;
+  experiment_code: string | null;
+  experiment_url: string | null;
+}
+
+export interface PublicationState {
+  id: string;
+  core_stereo_id: string;
+  experiment_ref: string;
+  experiment_code: string | null;
+  experiment_url: string | null;
+  product_index: number;
+  retired: boolean;
+  /** The "for_publi" tick. */
+  selected: boolean;
+  data: PublicationData | null;
+  updated_at: string | null;
+  status: PublicationStatus;
+  optical: { status: OpticalStatus; label: string };
+  neutral: NeutralMass | null;
+  /** The OTHER selected batch of the same stereo variant, or null. */
+  holder: PublicationHolder | null;
+  warnings: string[];
+}
+
+export interface PublicationParams {
+  /** The full ID. */
+  id: string;
+}
+
+export interface SetPublicationParams {
+  id: string;
+  selected: boolean;
+  /** A complete object, or null to keep what is stored. */
+  data: PublicationData | null;
+}
+
+export interface SetPublicationResult extends PublicationState {
+  changed: boolean;
+}
+
+export interface PublicationsParams {
+  text?: string | null;
+  /** Default true. */
+  selected_only?: boolean | null;
+  offset?: number | null;
+  /** 1..MAX_PUBLICATION_PAGE_SIZE, default MAX_PUBLICATION_PAGE_SIZE. */
+  limit?: number | null;
+}
+
+export type PublicationRow = Omit<PublicationState, "holder"> & { name: string | null };
+
+export interface PublicationsResult {
+  total: number;
+  /** How many of the matching rows are complete. */
+  complete: number;
+  offset: number;
+  limit: number;
+  items: PublicationRow[];
+  warnings: string[];
+}
+
 export interface ParamsByOp {
   ping: PingParams;
   analyze: AnalyzeParams;
@@ -565,6 +733,9 @@ export interface ParamsByOp {
   set_reaction: SetReactionParams;
   route: RouteParams;
   set_limiting: SetLimitingParams;
+  publication: PublicationParams;
+  set_publication: SetPublicationParams;
+  publications: PublicationsParams;
   recognition_status: RecognitionStatusParams;
   recognize: RecognizeParams;
   describe_structures: DescribeStructuresParams;
@@ -1203,6 +1374,9 @@ export interface ResultByOp {
   set_reaction: SetReactionResult;
   route: RouteResult;
   set_limiting: SetLimitingResult;
+  publication: PublicationState;
+  set_publication: SetPublicationResult;
+  publications: PublicationsResult;
   recognition_status: RecognitionStatusResult;
   recognize: RecognizeResult;
   describe_structures: DescribeStructuresResult;
@@ -1223,10 +1397,16 @@ export interface HostError {
   message: string;
   /** slot_conflict only. */
   existing_id?: string;
+  /** publication_taken only. */
+  holder?: PublicationHolder;
 }
 
 /** `set_yield`: the batch was not registered for the experiment and product row the yields were read from. */
 export const YIELD_MISMATCH = "yield_mismatch";
+/** `set_publication`: another batch of the same stereo variant is already selected; the error carries `holder`. */
+export const PUBLICATION_TAKEN = "publication_taken";
+/** `set_publication`: a retired batch cannot be selected. */
+export const BATCH_RETIRED = "batch_retired";
 /** `read_pdf`: no such file, not a PDF, or too large. */
 export const FILE_UNAVAILABLE = "file_unavailable";
 /** `recognize`: the optional recognition part is not installed (the message names the command). */
@@ -1288,6 +1468,7 @@ export interface OpenCompoundsRequest {
  */
 export const PAGE_OPS: readonly Op[] = [
   "ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting",
+  "publications",
 ];
 
 /**

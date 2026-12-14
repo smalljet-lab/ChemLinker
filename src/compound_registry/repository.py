@@ -49,6 +49,23 @@ them; :class:`~compound_registry.sqlite_repo.SqliteRepository` has all of them.
   its experiment, the name of its stereo variant and its yield). Without
   them yields are reported as null and ``set_yield`` / ``yields`` are
   refused with ``not_supported``.
+* Publication data ("for_publi": the tick and the characterisation data of one
+  batch per stereo variant, an annotation; see protocol.py, "Publication
+  data"): ``get_publication(full_id) -> dict | None`` (the batch with its
+  stereo variant's molfile and mode, experiment, name and stored row: keys
+  ``full_id``, ``core_stereo_id``, ``experiment_ref``, ``experiment_code``,
+  ``experiment_url``, ``product_index``, ``retired``, ``stereo_mode``,
+  ``molfile``, ``name``, ``selected``, ``data``, ``updated_at``; None for an
+  unknown batch), ``publication_holder(core_stereo_id, exclude_full_id=None)
+  -> dict | None`` (the selected non-retired batch of that variant, same
+  keys), ``list_publications(selected_only=False) -> list[dict]`` (batches
+  with a stored row, same keys) and ``set_publication(full_id, selected,
+  data) -> (dict | None, changed)`` (``data`` None keeps what is stored;
+  ``PublicationTakenError`` when another non-retired batch of the variant is
+  selected, a retired holder is unselected; ``BatchRetiredError`` for a
+  retired batch; ``NotFoundError``; every change recorded in the event log).
+  Without them ``publication`` / ``set_publication`` / ``publications`` are
+  refused with ``not_supported``.
 * Reactions (what an experiment page shows about its reaction, an
   annotation mirrored from the ELN, one per experiment; see protocol.py,
   "Reactions"): ``get_reaction(experiment_ref) -> dict | None``

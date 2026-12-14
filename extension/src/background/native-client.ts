@@ -23,6 +23,7 @@ import {
   type Op,
   type ParamsByOp,
 } from "../shared/protocol";
+import { readPublicationHolder } from "../shared/publication-guards";
 
 export interface PortEvent<L> {
   addListener(listener: L): void;
@@ -136,6 +137,8 @@ function readHostError(value: unknown): HostError | null {
   if (!isRecord(value) || typeof value.code !== "string" || typeof value.message !== "string") return null;
   const error: HostError = { code: value.code, message: value.message };
   if (typeof value.existing_id === "string") error.existing_id = value.existing_id;
+  const holder = readPublicationHolder(value.holder);
+  if (holder) error.holder = holder;
   return error;
 }
 

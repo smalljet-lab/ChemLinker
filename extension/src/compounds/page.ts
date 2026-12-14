@@ -102,6 +102,8 @@ import { makeEl, type Child, type El } from "../content/ui/dom";
 import type { EditorFactory, StructureEditor } from "./editor";
 import { ImportController, type ImportTabs, type ImportTimers } from "./import";
 import { buildImportView } from "./import-view";
+import { PublicationController } from "./publication";
+import { buildPublicationView } from "./publication-view";
 import { EXTENSION_VERSION } from "../shared/site";
 import {
   BOM,
@@ -166,7 +168,7 @@ export interface CompoundsPageHandle {
   destroy(): void;
 }
 
-export type PageView = "compounds" | "yields" | "import";
+export type PageView = "compounds" | "yields" | "publication" | "import";
 
 export const YIELDS_FILTER_DEBOUNCE_MS = 300;
 export const YIELDS_CSV_NAME = "yields.csv";
@@ -393,13 +395,19 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-yields" },
     text: "Yields",
   });
+  const publicationTab = el("button", {
+    class: "view-btn",
+    key: "view-publication",
+    attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-publication" },
+    text: "Publication",
+  });
   const importTab = el("button", {
     class: "view-btn",
     key: "view-import",
     attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-import" },
     text: "Import",
   });
-  const viewSwitch = el("nav", { class: "view-switch", attrs: { "aria-label": "View" } }, compoundsTab, yieldsTab, importTab);
+  const viewSwitch = el("nav", { class: "view-switch", attrs: { "aria-label": "View" } }, compoundsTab, yieldsTab, publicationTab, importTab);
 
   // ---------------------------------------------------------------- import view
   const importer = new ImportController(
@@ -415,6 +423,17 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     announce,
     namesAvailable: () => nameGeneratorOf(controller.state.ping).available,
     ...(deps.readFile ? { readFile: deps.readFile } : {}),
+  });
+
+  // ---------------------------------------------------------------- publication view
+  const publication = new PublicationController(controller.client, { onChange: () => render(), announce });
+  const publicationView = buildPublicationView({
+    el,
+    controller: publication,
+    copyText,
+    downloadText: (name, text, type) => downloadText(name, text, type),
+    announce,
+    showCompound: (id) => showCompound(id),
   });
 
   // ---------------------------------------------------------------- yields view
@@ -485,7 +504,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
 
   const compoundsView = el("div", { class: "compounds-view", attrs: { id: "view-compounds" } }, searchSection, resultsSection);
 
-  root.replaceChildren(header, viewSwitch, el("main", null, compoundsView, yieldsSection, importView.section), statusLine);
+  root.replaceChildren(header, viewSwitch, el("main", null, compoundsView, yieldsSection, publicationView.section, importView.section), statusLine);
 
   // ---------------------------------------------------------------- editor
   let editor: StructureEditor | null = null;
@@ -603,12 +622,16 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     view = next;
     compoundsView.hidden = next !== "compounds";
     yieldsSection.hidden = next !== "yields";
+    publicationView.section.hidden = next !== "publication";
     importView.section.hidden = next !== "import";
     compoundsTab.setAttribute("aria-pressed", String(next === "compounds"));
     yieldsTab.setAttribute("aria-pressed", String(next === "yields"));
+    publicationTab.setAttribute("aria-pressed", String(next === "publication"));
     importTab.setAttribute("aria-pressed", String(next === "import"));
     // Every visit to the table shows what the registry holds now.
     if (next === "yields" && yields.state.loading === null) yields.load(currentYieldsFilter());
+    // Every visit shows what the registry holds now.
+    if (next === "publication") publication.load();
     render();
   }
   compoundsTab.addEventListener("click", () => {
@@ -616,6 +639,9 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
   });
   yieldsTab.addEventListener("click", () => {
     if (view !== "yields") showView("yields");
+  });
+  publicationTab.addEventListener("click", () => {
+    if (view !== "publication") showView("publication");
   });
   // Opening the import changes nothing and opens no tab.
   importTab.addEventListener("click", () => {
@@ -1701,6 +1727,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     renderRegistry();
     renderResults();
     renderYields();
+    publicationView.render();
     importView.render();
     const requested = names.takeFocusKey();
     // A starting-material choice whose save ended: focused again only when the focus was lost (it was disabled meanwhile).

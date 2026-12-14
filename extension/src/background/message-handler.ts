@@ -41,9 +41,13 @@ import { errorText } from "./native-client";
  * `set_reaction` stores what the experiment page shows about its reaction (the
  * host refuses it for an experiment without a registered product); drawing a
  * route (`route`) belongs to the compounds page only.
+ * `publication` / `set_publication` read and store the "for_publi" tick and the
+ * characterisation data of one batch; the table (`publications`) belongs to the
+ * compounds page only.
  */
 export const SITE_OPS: readonly Op[] = [
   "ping", "analyze", "register", "find", "set_name", "generate_name", "set_yield", "set_reaction",
+  "publication", "set_publication",
 ];
 
 /** The fields of `runtime.MessageSender` the handler looks at. */

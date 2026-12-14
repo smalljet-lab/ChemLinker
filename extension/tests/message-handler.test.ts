@@ -31,6 +31,7 @@ const ALL_OPS = Object.keys({
   ping: 0, analyze: 0, register: 0, retire: 0, find: 0, compounds: 0, set_name: 0, generate_name: 0, set_yield: 0,
   yields: 0, compound_files: 0, read_pdf: 0, set_reaction: 0, route: 0, set_limiting: 0,
   recognition_status: 0, recognize: 0, describe_structures: 0, reaction_to_chemdraw: 0,
+  publication: 0, set_publication: 0, publications: 0,
 } satisfies Record<Op, 0>);
 
 function setup(reply: BackgroundReply = OK, over: Partial<MessageHandlerDeps> = {}) {
@@ -65,11 +66,11 @@ describe("background message handler: the site's content script", () => {
     expect(request).toHaveBeenCalledWith("analyze", params);
   });
 
-  it("serves exactly ping, analyze, register, find, set_name, generate_name, set_yield and set_reaction to the site", () => {
-    expect([...SITE_OPS]).toEqual(["ping", "analyze", "register", "find", "set_name", "generate_name", "set_yield", "set_reaction"]);
+  it("serves exactly ping, analyze, register, find, set_name, generate_name, set_yield, set_reaction, publication and set_publication to the site", () => {
+    expect([...SITE_OPS]).toEqual(["ping", "analyze", "register", "find", "set_name", "generate_name", "set_yield", "set_reaction", "publication", "set_publication"]);
   });
 
-  it.each(["ping", "analyze", "register", "find", "set_name", "generate_name", "set_yield", "set_reaction"])("accepts op %s from the site", async (op) => {
+  it.each(["ping", "analyze", "register", "find", "set_name", "generate_name", "set_yield", "set_reaction", "publication", "set_publication"])("accepts op %s from the site", async (op) => {
     const { request, handle } = setup();
     await handle({ type: "host-request", op, params: {} }, goodSender);
     expect(request).toHaveBeenCalledTimes(1);
@@ -97,11 +98,11 @@ describe("background message handler: the site's content script", () => {
 });
 
 describe("background message handler: the compounds page", () => {
-  it("serves exactly ping, find, compounds, set_name, generate_name, yields, compound_files, read_pdf, route and set_limiting to the page", () => {
-    expect([...PAGE_OPS]).toEqual(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting"]);
+  it("serves exactly ping, find, compounds, set_name, generate_name, yields, compound_files, read_pdf, route, set_limiting and publications to the page", () => {
+    expect([...PAGE_OPS]).toEqual(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting", "publications"]);
   });
 
-  it.each(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting"])("accepts op %s from the page", async (op) => {
+  it.each(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting", "publications"])("accepts op %s from the page", async (op) => {
     const { request, handle } = setup();
     const params =
       op === "compounds"

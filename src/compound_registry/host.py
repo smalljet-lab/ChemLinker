@@ -407,6 +407,19 @@ def _op_yields(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str
                       order=params["order"], offset=params["offset"], limit=params["limit"])
 
 
+def _op_publication(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.publication(params["id"])
+
+
+def _op_set_publication(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.set_publication(params["id"], params["selected"], params["data"])
+
+
+def _op_publications(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.publications(text=params["text"], selected_only=params["selected_only"],
+                            offset=params["offset"], limit=params["limit"])
+
+
 def _op_compound_files(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
     return svc.compound_files(params["core_stereo_id"])
 
@@ -434,6 +447,8 @@ _OPERATIONS = {"ping": _op_ping, "analyze": _op_analyze, "register": _op_registe
                "retire": _op_retire, "find": _op_find, "compounds": _op_compounds,
                "set_name": _op_set_name, "generate_name": _op_generate_name,
                "set_yield": _op_set_yield, "yields": _op_yields,
+               "publication": _op_publication, "set_publication": _op_set_publication,
+               "publications": _op_publications,
                "compound_files": _op_compound_files, "read_pdf": _op_read_pdf,
                "set_reaction": _op_set_reaction, "route": _op_route,
                "set_limiting": _op_set_limiting}

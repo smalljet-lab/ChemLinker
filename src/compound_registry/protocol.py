@@ -134,6 +134,36 @@ Operations
               "registry_total", "offset", "limit", "items", "warnings"}``.
               Read-only. See "Yields" below.
 
+``publication`` params: ``id`` (a full ID).
+              result: ``RegistryService.publication`` verbatim: one
+              PublicationState (see "Publication data" below).
+              Read-only. ``not_found`` for an unknown ID.
+
+``set_publication`` params: ``id`` (a full ID); ``selected`` (required,
+              true/false: the "for_publi" tick); ``data`` (required key: a
+              complete PublicationData object, or null = keep what is
+              stored).
+              result: ``RegistryService.set_publication`` verbatim: a
+              PublicationState plus ``"changed"`` (true when anything stored
+              changed). ``not_found`` for an unknown ID;
+              ``publication_taken`` (nothing written) when ``selected`` is
+              true while ANOTHER batch of the same stereo variant is
+              selected - the error carries ``holder`` (see below);
+              ``batch_retired`` (nothing written) when ``selected`` is true
+              for a retired batch; ``bad_request`` for data that breaks the
+              rules of "Publication data".
+
+``publications`` params, all optional: ``text`` (one line: kept when it
+              occurs, ignoring case, in the full ID, the ELN number or the
+              stored name); ``selected_only`` (default true); ``offset``
+              (default 0) and ``limit`` (1..:data:`MAX_PUBLICATION_PAGE_SIZE`,
+              default :data:`MAX_PUBLICATION_PAGE_SIZE`).
+              result: ``RegistryService.publications`` verbatim: ``{"total",
+              "complete", "offset", "limit", "items", "warnings"}``; ``total``
+              counts the matching rows, ``complete`` how many of them are
+              complete; ``items`` are PublicationRows ordered by full ID
+              (digit runs compared as numbers). Read-only.
+
 ``compound_files`` params: ``core_stereo_id`` (a registered ``CORE_STEREO``).
               result: ``RegistryService.compound_files`` verbatim: the
               compound's folder on this PC, the recorded spectra of its
@@ -295,6 +325,98 @@ text of the name stored for the stereo variant, or null. ``text`` keeps a row
 when it occurs (ignoring case) in the row's ELN number, full ID or name, or
 equals its internal experiment key. ``total`` counts the rows that match,
 ``registry_total`` every batch.
+
+Publication data
+----------------
+"for_publi" marks the ONE batch of a stereo variant whose characterisation
+goes into a publication, and holds that characterisation. It is typed by the
+user in the panel's card of a product that has an ID; the ELN has no such
+fields and nothing is written back to it. Like a yield it is an annotation:
+not part of any key, not in the issued-ID journal, may change at any time,
+every change recorded in the event log (``publication_set``, whose details
+name the full ID, ``selected`` and the SHA-256 of the stored data JSON).
+
+At most one batch per CORE_STEREO is selected (enforced by the registry).
+Unticking keeps the stored data (ticking again shows it again) and frees the
+stereo variant for another batch. A retired batch is never counted as the
+holder: ticking another batch while the holder is retired first unselects the
+retired one (its own ``publication_set`` event).
+
+PublicationData (every key required, values may be null; text is one line
+unless said otherwise, at most :data:`MAX_PUBLICATION_TEXT` characters)::
+
+    {"hrms": {"method": one of HRMS_METHODS | null,
+              "ion": one of HRMS_ION_KEYS | null,
+              "found": number (m/z, 0 < x <= MAX_MZ) | null},
+     "rf": {"value": number (0 < x <= 1) | null,
+            "eluent": [{"solvent": text (non-blank), "ratio": number (> 0, <= 1000) | null}, ...]},
+                                            # 0..MAX_ELUENT_SOLVENTS rows, solvents distinct (ignoring case)
+     "ir": text (MAX_IR_TEXT, line breaks allowed) | null,   # e.g. "2957, 1601, 1462, 1363 cm-1"
+     "rotation": {"value": number (|x| <= MAX_ROTATION) | null,          # [alpha]D, deg
+                  "temperature": number (-100..200, deg C) | null,
+                  "concentration": number (0 < x <= 100, g/100 mL) | null,
+                  "solvent": text | null},
+     "appearance": {"state": one of APPEARANCE_STATES | null,
+                    "color": one of APPEARANCE_COLORS | null},
+     "melting_point": {"from": number (-100..600, deg C) | null,
+                       "to": number (-100..600) | null,    # not below "from"
+                       "decomposes": true/false}}
+
+The host strips text, stores blank text as null, rounds ``found`` to 4
+decimals, ``rf.value`` to 2, the others to 2, and stores the canonical JSON
+(keys sorted, no spaces). The sodium D line (589 nm) is implied for the
+rotation; ``concentration`` is "c" in g/100 mL.
+
+Completeness. Each of :data:`PUBLICATION_GROUPS` gets ``"ok"``, ``"missing"``
+or ``"not_required"``:
+
+* ``hrms``: ok when method, ion and found are given.
+* ``rf``: ok when value and at least one solvent are given, and with two or
+  more solvents every ratio.
+* ``ir``: ok when the text is given.
+* ``rotation``: ``not_required`` unless the optical status (below) is
+  ``chiral``; then ok when value, temperature, concentration and solvent are
+  given.
+* ``appearance``: ok when state and color are given.
+* ``melting_point``: ``not_required`` unless ``appearance.state`` is one of
+  :data:`MP_REQUIRED_STATES` (state not given yet counts as required); then
+  ok when ``from`` is given.
+
+``complete`` is true when no group is ``missing``. ``missing`` lists what is
+missing as ``{"key", "group", "label"}`` objects in the order of
+:data:`PUBLICATION_MISSING_LABELS` (``key`` is one of its keys, ``group`` the
+part before the dot, ``label`` its value, e.g. "HRMS found m/z"). ``rf.eluent``
+is missing when no solvent is given, ``rf.ratio`` when two or more solvents
+are given and a ratio is not. Without stored data every group that is not
+``not_required`` is missing, each with all of its keys except ``rf.ratio``.
+
+PublicationState::
+
+    {"id", "core_stereo_id", "experiment_ref", "experiment_code", "experiment_url",
+     "product_index", "retired": bool,
+     "selected": bool, "data": PublicationData | null, "updated_at": text | null,
+     "status": {"complete": bool, "groups": {group: "ok"|"missing"|"not_required"},
+                "missing": [{"key", "group", "label"}, ...]},
+     "optical": {"status": one of OPTICAL_STATUSES, "label": OPTICAL_LABELS[status]},
+     "neutral": {"formula": Hill formula of M, "monoisotopic_mass": number (6 decimals),
+                 "charge": int, "fragments": int} | null,
+     "holder": {"id", "experiment_ref", "experiment_code", "experiment_url"} | null,
+     "warnings": [text, ...]}
+
+``optical`` comes from ``chem.optical_activity`` on the stereo variant's
+stored drawing and mode (``undefined`` with a warning when the drawing cannot
+be read). ``neutral`` is M for HRMS: the largest fragment of the drawing (by
+heavy atoms; ``fragments`` counts all, so a salt says 2 and the counter ion is
+left out), its RDKit Hill formula without charge sign, its monoisotopic mass
+and its formal charge; null (with a warning) when it cannot be computed. The
+ion's m/z is computed by the extension from ``neutral`` and :data:`HRMS_IONS`:
+m/z = monoisotopic_mass + sum(count * mass of each element in ``delta``)
+- ``charge`` * ELECTRON_MASS (charge 1, so no division); shown with 4
+decimals. ``holder`` is the OTHER non-retired batch of the same CORE_STEREO
+that is selected, or null (always null when this batch itself is selected).
+
+PublicationRow (``publications``): PublicationState without ``holder``, plus
+``"name"`` (the stored name of the stereo variant or null).
 
 Reactions
 ---------
@@ -747,6 +869,11 @@ __all__ = [
     "PRODUCT_KEYS", "DETAILS_KEYS", "DETAILS_LONG_TEXTS", "SAFETY_KEYS", "SAFETY_FLAGS",
     "SAFETY_LONG_TEXTS", "DERIVED_SMILES_KEY", "DERIVED_REACTION_SMILES_KEY",
     "LIMITING_BY",
+    "HRMS_METHODS", "HRMS_IONS", "HRMS_ION_KEYS", "ION_ELEMENT_MASSES", "ELECTRON_MASS",
+    "APPEARANCE_STATES", "MP_REQUIRED_STATES", "APPEARANCE_COLORS", "PUBLICATION_GROUPS",
+    "PUBLICATION_DATA_KEYS", "GROUP_STATUSES", "PUBLICATION_MISSING_LABELS", "OPTICAL_STATUSES",
+    "OPTICAL_LABELS", "MAX_ELUENT_SOLVENTS", "MAX_PUBLICATION_TEXT", "MAX_IR_TEXT", "MAX_MZ",
+    "MAX_ROTATION", "MAX_PUBLICATION_PAGE_SIZE",
     "CAPTURE_OPS", "MAX_IMAGE_BASE64_CHARS", "MIN_IMAGE_SIDE", "MAX_IMAGE_SIDE",
     "RECOGNITION_MODES", "RECOGNITION_STATES", "RECOGNIZE_TIMEOUT_S",
     "MAX_RECOGNITION_MOLECULES", "MOLECULE_WARNING_CODES", "STRUCTURE_WARNING_CODES",
@@ -795,7 +922,7 @@ MAX_IGNORED_ITEM_TEXT = 1000
 
 OPS = ("ping", "analyze", "register", "retire", "find", "compounds", "set_name",
        "generate_name", "set_yield", "yields", "compound_files", "read_pdf",
-       "set_reaction", "route", "set_limiting",
+       "set_reaction", "route", "set_limiting", "publication", "set_publication", "publications",
        "recognition_status", "recognize", "describe_structures", "reaction_to_chemdraw")
 
 #: The operations of "Capture reaction". The host serves them WITHOUT a
@@ -901,6 +1028,57 @@ YIELD_KINDS = ("isolated", "analytical")
 MAX_YIELD_PERCENT = 1000
 DEFAULT_YIELD_PAGE_SIZE = 200        # ``limit`` of ``yields``
 MAX_YIELD_PAGE_SIZE = 500
+
+#: "for_publi" (see "Publication data").
+HRMS_METHODS = ("ESI", "APCI", "EI")
+#: key -> (label, charge, element delta of the ion relative to M). The label
+#: uses plain characters; the extension may render the charge as superscript.
+HRMS_IONS = {
+    "M+H": ("[M+H]+", 1, {"H": 1}),
+    "M+Na": ("[M+Na]+", 1, {"Na": 1}),
+    "M+K": ("[M+K]+", 1, {"K": 1}),
+    "M+NH4": ("[M+NH4]+", 1, {"N": 1, "H": 4}),
+    "M+.": ("[M]+\u00b7", 1, {}),
+    "M-H": ("[M\u2212H]\u2212", -1, {"H": -1}),
+    "M+Cl": ("[M+Cl]\u2212", -1, {"Cl": 1}),
+    "M+HCOO": ("[M+HCOO]\u2212", -1, {"C": 1, "H": 1, "O": 2}),
+    "M+CH3COO": ("[M+CH3COO]\u2212", -1, {"C": 2, "H": 3, "O": 2}),
+    "M-.": ("[M]\u2212\u00b7", -1, {}),
+}
+HRMS_ION_KEYS = tuple(HRMS_IONS)
+#: Monoisotopic masses of the elements an ion adds or removes, and of the electron.
+ION_ELEMENT_MASSES = {"H": 1.00782503223, "C": 12.0, "N": 14.00307400443, "O": 15.99491461957,
+                      "Na": 22.9897692820, "K": 38.9637064864, "Cl": 34.968852682}
+ELECTRON_MASS = 0.000548579909
+APPEARANCE_STATES = ("crystalline solid", "solid", "powder", "amorphous solid", "foam", "wax",
+                     "gum", "oil", "thick oil", "liquid")
+#: States for which a melting point is required.
+MP_REQUIRED_STATES = ("crystalline solid", "solid", "powder")
+APPEARANCE_COLORS = ("colorless", "white", "off-white", "beige", "pale yellow", "yellow",
+                     "orange", "red", "pink", "purple", "blue", "green", "brown", "grey", "black")
+PUBLICATION_GROUPS = ("hrms", "rf", "ir", "rotation", "appearance", "melting_point")
+PUBLICATION_DATA_KEYS = PUBLICATION_GROUPS
+GROUP_STATUSES = ("ok", "missing", "not_required")
+#: What can be missing, in the order ``missing`` lists it.
+PUBLICATION_MISSING_LABELS = {
+    "hrms.method": "HRMS method", "hrms.ion": "HRMS ion type", "hrms.found": "HRMS found m/z",
+    "rf.value": "Rf value", "rf.eluent": "Rf eluent", "rf.ratio": "Rf eluent ratio",
+    "ir": "IR peaks",
+    "rotation.value": "Optical rotation value", "rotation.temperature": "Optical rotation temperature",
+    "rotation.concentration": "Optical rotation concentration", "rotation.solvent": "Optical rotation solvent",
+    "appearance.state": "Physical state", "appearance.color": "Color",
+    "melting_point": "Melting point",
+}
+#: ``optical.status`` values (``chem.OPTICAL_STATUSES``) and their labels.
+OPTICAL_STATUSES = ("chiral", "achiral", "racemic", "undefined", "mixture")
+OPTICAL_LABELS = {"chiral": "chiral", "achiral": "compound achiral", "racemic": "racemic",
+                  "undefined": "stereo undefined", "mixture": "stereoisomer mixture"}
+MAX_ELUENT_SOLVENTS = 3
+MAX_PUBLICATION_TEXT = 200
+MAX_IR_TEXT = 2000
+MAX_MZ = 100_000
+MAX_ROTATION = 10_000
+MAX_PUBLICATION_PAGE_SIZE = 1000
 
 #: ``source`` of a stored name: typed by the user, or generated by the local
 #: ChemDraw.
@@ -1218,6 +1396,38 @@ def _params_yields(p: _Params) -> dict[str, Any]:
         "offset": p.whole_number("offset", default=0, minimum=0, maximum=MAX_OFFSET),
         "limit": p.whole_number("limit", default=DEFAULT_YIELD_PAGE_SIZE, minimum=1,
                                 maximum=MAX_YIELD_PAGE_SIZE),
+    }
+
+
+def _params_publication(p: _Params) -> dict[str, Any]:
+    return {"id": p.text("id", required=True, max_len=MAX_REF_TEXT).strip()}
+
+
+def _params_set_publication(p: _Params) -> dict[str, Any]:
+    full_id = p.text("id", required=True, max_len=MAX_REF_TEXT).strip()
+    p.seen.update(("selected", "data"))
+    if not isinstance(p.raw.get("selected"), bool):
+        raise p.fail("'selected' is required and must be true or false.")
+    if "data" not in p.raw:
+        raise p.fail("'data' is required (the publication data, or null to keep what is stored).")
+    data = p.raw["data"]
+    if data is not None:
+        from .publication import clean_publication_data   # late: publication imports this module
+        try:
+            data = clean_publication_data(data)
+        except ValueError as exc:
+            raise p.fail(f"'data' is not valid: {exc}") from None
+    return {"id": full_id, "selected": p.raw["selected"], "data": data}
+
+
+def _params_publications(p: _Params) -> dict[str, Any]:
+    text = p.text("text", required=False, max_len=MAX_SEARCH_TEXT, blank_ok=True)
+    return {
+        "text": text.strip() if text is not None else None,
+        "selected_only": p.flag("selected_only", default=True),
+        "offset": p.whole_number("offset", default=0, minimum=0, maximum=MAX_OFFSET),
+        "limit": p.whole_number("limit", default=MAX_PUBLICATION_PAGE_SIZE, minimum=1,
+                                maximum=MAX_PUBLICATION_PAGE_SIZE),
     }
 
 
@@ -1625,6 +1835,9 @@ _PARAM_READERS = {
     "generate_name": _params_generate_name,
     "set_yield": _params_set_yield,
     "yields": _params_yields,
+    "publication": _params_publication,
+    "set_publication": _params_set_publication,
+    "publications": _params_publications,
     "compound_files": _params_compound_files,
     "read_pdf": _params_read_pdf,
     "set_reaction": _params_set_reaction,
