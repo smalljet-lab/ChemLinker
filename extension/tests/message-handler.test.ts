@@ -32,6 +32,7 @@ const ALL_OPS = Object.keys({
   yields: 0, compound_files: 0, read_pdf: 0, set_reaction: 0, route: 0, set_limiting: 0,
   recognition_status: 0, recognize: 0, describe_structures: 0, reaction_to_chemdraw: 0,
   publication: 0, set_publication: 0, publications: 0,
+  si_overview: 0, si_entry: 0, set_si_entry: 0, export_si: 0,
 } satisfies Record<Op, 0>);
 
 function setup(reply: BackgroundReply = OK, over: Partial<MessageHandlerDeps> = {}) {
@@ -99,7 +100,7 @@ describe("background message handler: the site's content script", () => {
 
 describe("background message handler: the compounds page", () => {
   it("serves exactly ping, find, compounds, set_name, generate_name, yields, compound_files, read_pdf, route, set_limiting and publications to the page", () => {
-    expect([...PAGE_OPS]).toEqual(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting", "publications"]);
+    expect([...PAGE_OPS]).toEqual(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting", "publications", "si_overview", "si_entry", "set_si_entry", "export_si"]);
   });
 
   it.each(["ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting", "publications"])("accepts op %s from the page", async (op) => {
@@ -302,6 +303,14 @@ describe("background message handler: the capture page and the popup", () => {
       expect(reply).toMatchObject({ ok: false, error: { code: "not_allowed" } });
       expect(request).not.toHaveBeenCalled();
       expect(captureRequest).not.toHaveBeenCalled();
+    }
+  });
+
+  it("the supporting-information operations are for the compounds page only", async () => {
+    for (const op of ["si_overview", "si_entry", "set_si_entry", "export_si"] as const) {
+      expect(PAGE_OPS).toContain(op);
+      expect(SITE_OPS).not.toContain(op);
+      expect(CAPTURE_OPS as readonly string[]).not.toContain(op);
     }
   });
 

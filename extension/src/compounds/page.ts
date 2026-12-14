@@ -104,6 +104,8 @@ import { ImportController, type ImportTabs, type ImportTimers } from "./import";
 import { buildImportView } from "./import-view";
 import { PublicationController } from "./publication";
 import { buildPublicationView } from "./publication-view";
+import { SiController, SiVariantController, selectedRefs, refsWith, type SiVariantState } from "./si";
+import { buildSiView } from "./si-view";
 import { EXTENSION_VERSION } from "../shared/site";
 import {
   BOM,
@@ -168,7 +170,7 @@ export interface CompoundsPageHandle {
   destroy(): void;
 }
 
-export type PageView = "compounds" | "yields" | "publication" | "import";
+export type PageView = "compounds" | "yields" | "publication" | "si" | "import";
 
 export const YIELDS_FILTER_DEBOUNCE_MS = 300;
 export const YIELDS_CSV_NAME = "yields.csv";
@@ -401,13 +403,19 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-publication" },
     text: "Publication",
   });
+  const siTab = el("button", {
+    class: "view-btn",
+    key: "view-si",
+    attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-si" },
+    text: "SI",
+  });
   const importTab = el("button", {
     class: "view-btn",
     key: "view-import",
     attrs: { type: "button", "aria-pressed": "false", "aria-controls": "view-import" },
     text: "Import",
   });
-  const viewSwitch = el("nav", { class: "view-switch", attrs: { "aria-label": "View" } }, compoundsTab, yieldsTab, publicationTab, importTab);
+  const viewSwitch = el("nav", { class: "view-switch", attrs: { "aria-label": "View" } }, compoundsTab, yieldsTab, publicationTab, siTab, importTab);
 
   // ---------------------------------------------------------------- import view
   const importer = new ImportController(
@@ -435,6 +443,19 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     announce,
     showCompound: (id) => showCompound(id),
   });
+
+  // ---------------------------------------------------------------- SI view
+  const si = new SiController(controller.client, { onChange: () => render(), announce });
+  const siView = buildSiView({
+    el,
+    controller: si,
+    copyText,
+    announce,
+    showCompound: (id) => showCompound(id),
+    requestRender: () => render(),
+  });
+  /** The spectrum choice of the variants whose spectra are shown. */
+  const siVariants = new SiVariantController(controller.client, { onChange: () => render(), announce });
 
   // ---------------------------------------------------------------- yields view
   const yieldsFilter = el("input", {
@@ -504,7 +525,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
 
   const compoundsView = el("div", { class: "compounds-view", attrs: { id: "view-compounds" } }, searchSection, resultsSection);
 
-  root.replaceChildren(header, viewSwitch, el("main", null, compoundsView, yieldsSection, publicationView.section, importView.section), statusLine);
+  root.replaceChildren(header, viewSwitch, el("main", null, compoundsView, yieldsSection, publicationView.section, siView.section, importView.section), statusLine);
 
   // ---------------------------------------------------------------- editor
   let editor: StructureEditor | null = null;
@@ -623,15 +644,18 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     compoundsView.hidden = next !== "compounds";
     yieldsSection.hidden = next !== "yields";
     publicationView.section.hidden = next !== "publication";
+    siView.section.hidden = next !== "si";
     importView.section.hidden = next !== "import";
     compoundsTab.setAttribute("aria-pressed", String(next === "compounds"));
     yieldsTab.setAttribute("aria-pressed", String(next === "yields"));
     publicationTab.setAttribute("aria-pressed", String(next === "publication"));
+    siTab.setAttribute("aria-pressed", String(next === "si"));
     importTab.setAttribute("aria-pressed", String(next === "import"));
     // Every visit to the table shows what the registry holds now.
     if (next === "yields" && yields.state.loading === null) yields.load(currentYieldsFilter());
     // Every visit shows what the registry holds now.
     if (next === "publication") publication.load();
+    if (next === "si") si.load();
     render();
   }
   compoundsTab.addEventListener("click", () => {
@@ -642,6 +666,9 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
   });
   publicationTab.addEventListener("click", () => {
     if (view !== "publication") showView("publication");
+  });
+  siTab.addEventListener("click", () => {
+    if (view !== "si") showView("si");
   });
   // Opening the import changes nothing and opens no tab.
   importTab.addEventListener("click", () => {
@@ -1068,12 +1095,16 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     node: HTMLElement;
     /** The state the content was built from (null: never built). */
     shown: FilesEntry | undefined | null;
+    /** The spectrum choice the content was built from. */
+    shownSi: SiVariantState | undefined;
   }
   const filesSections = new Map<string, FilesSection>();
   /** Parameter tables the user opened (by `id|full_id|spectrum_key`), kept open across rebuilds. */
   const openParameters = new Set<string>();
   /** Variants whose files are loaded after the current render. */
   let filesToLoad: string[] = [];
+  /** Variants whose spectrum choice (`si_entry`) is loaded after the current render. */
+  let siToLoad: string[] = [];
 
   interface PdfControl {
     key: string;
@@ -1097,7 +1128,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
         class: "files-section",
         attrs: { "aria-labelledby": `files-${idPart(id)}`, "data-core-stereo": id },
       });
-      section = { node, shown: null };
+      section = { node, shown: null, shownSi: undefined };
       filesSections.set(id, section);
     }
     return section.node;
@@ -1195,7 +1226,27 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     announce("Loading the PDF was cancelled.");
   }
 
-  function spectrumBlock(id: string, s: SpectrumInfo): HTMLElement {
+  /** "Use for publication" box of one spectrum (only when the SI offers it). */
+  function siChoice(id: string, s: SpectrumInfo, state: SiVariantState | undefined): Child {
+    const entry = state?.entry ?? null;
+    const choice = entry?.spectra.find((c) => c.full_id === s.full_id && c.spectrum_key === s.spectrum_key);
+    if (!entry || !choice) return null;
+    const box = el("input", {
+      key: `si-use:${id}:${s.full_id}:${s.spectrum_key}`,
+      attrs: { type: "checkbox", "aria-label": `Use ${spectrumHeading(s)} (${s.full_id}) for publication` },
+    });
+    box.checked = choice.selected;
+    box.disabled = state?.saving === true;
+    box.addEventListener("change", () => void siVariants.setSpectra(id, refsWith(entry, choice, box.checked)));
+    return el(
+      "div",
+      { class: "si-choice" },
+      el("label", { class: "check" }, box, el("span", { text: "Use for publication" })),
+      choice.default ? el("span", { class: "small si-default-hint", text: "default" }) : null,
+    );
+  }
+
+  function spectrumBlock(id: string, s: SpectrumInfo, siState?: SiVariantState): HTMLElement {
     const blockKey = `${id}|${s.full_id}|${s.spectrum_key}`;
     const of: Child[] = [el("span", { class: "mono", text: s.full_id })];
     const code = s.experiment_code?.trim() ?? "";
@@ -1273,6 +1324,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
         : null,
       parameters,
       paths.length > 0 ? el("dl", { class: "spectrum-files" }, ...paths) : null,
+      siChoice(id, s, siState),
       pdf,
     );
   }
@@ -1294,7 +1346,10 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
       attrs: { type: "button", "aria-label": `Refresh the spectra and files of ${id}` },
       text: "Refresh",
     });
-    refresh.addEventListener("click", () => files.load([id]));
+    refresh.addEventListener("click", () => {
+      files.load([id]);
+      if (siVariants.get(id) !== undefined) siVariants.load([id]);
+    });
     const out: Child[] = [
       el("div", { class: "files-head" }, el("h5", { attrs: { id: headingId }, text: "Spectra and files" }), refresh),
     ];
@@ -1325,11 +1380,24 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
       );
       if (!result.folder.exists) out.push(el("p", { class: "small folder-missing", text: FOLDER_MISSING_TEXT }));
     }
+    const siState = siVariants.get(id);
     const full = fullSpectra(result);
     const crude = crudeDocuments(result);
     const side = sideProductDocuments(result);
     if (full.length > 0) {
-      out.push(el("ul", { class: "spectra", attrs: { "aria-label": `Spectra of ${id}` } }, ...full.map((s) => spectrumBlock(id, s))));
+      out.push(el("ul", { class: "spectra", attrs: { "aria-label": `Spectra of ${id}` } }, ...full.map((s) => spectrumBlock(id, s, siState))));
+      if (siState?.entry?.spectra_custom) {
+        const back = el("button", {
+          class: "btn small-btn",
+          key: `si-default:${id}`,
+          attrs: { type: "button" },
+          text: "Back to default NMR choice",
+        });
+        back.disabled = siState.saving;
+        back.addEventListener("click", () => void siVariants.setSpectra(id, null));
+        out.push(el("p", { class: "small si-custom" }, "The NMR spectra for publication were chosen by you. ", back));
+      }
+      if (siState?.error) out.push(renderErrorBox(el, siState.error, "si_entry"));
     } else if (crude.length === 0 && side.length === 0) {
       out.push(el("p", { class: "empty-note files-empty", text: NO_SPECTRA_TEXT }));
     }
@@ -1405,6 +1473,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
   function renderFilesSections(shownIds: ReadonlySet<string>): void {
     for (const id of [...filesSections.keys()]) if (!shownIds.has(id)) filesSections.delete(id);
     files.retain(shownIds);
+    siVariants.retain(shownIds);
     if (pdfTask && !shownIds.has(pdfTask.coreStereoId)) {
       pdfTask.load.cancel();
       pdfTask = null;
@@ -1413,8 +1482,11 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     for (const [id, section] of filesSections) {
       const entry = files.get(id);
       if (entry === undefined) filesToLoad.push(id);
-      if (section.shown === entry) continue;
+      const siState = siVariants.get(id);
+      if (entry?.result && siState === undefined && fullSpectra(entry.result).length > 0) siToLoad.push(id);
+      if (section.shown === entry && section.shownSi === siState) continue;
       section.shown = entry;
+      section.shownSi = siState;
       for (const [key, control] of [...pdfControls]) if (control.coreStereoId === id) pdfControls.delete(key);
       const children = filesContent(id, entry).filter((c): c is HTMLElement => c instanceof HTMLElement);
       section.node.replaceChildren(...children);
@@ -1710,6 +1782,11 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
   // ---------------------------------------------------------------- render
   function render(): void {
     renderOnce();
+    if (siToLoad.length > 0) {
+      const ids = [...new Set(siToLoad)];
+      siToLoad = [];
+      siVariants.load(ids);
+    }
     // Spectra and files of variants just shown: requested after the render (their answers render again).
     if (filesToLoad.length > 0) {
       const ids = [...new Set(filesToLoad)];
@@ -1720,14 +1797,16 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
 
   function renderOnce(): void {
     filesToLoad = [];
+    siToLoad = [];
     const active = doc.activeElement as HTMLElement | null;
     const activeKey = active && root.contains(active) ? (active.dataset?.key ?? null) : null;
     const selection =
-      active instanceof HTMLInputElement && active.type === "text" ? { start: active.selectionStart, end: active.selectionEnd } : null;
+      (active instanceof HTMLInputElement && active.type === "text") || active instanceof HTMLTextAreaElement ? { start: active.selectionStart, end: active.selectionEnd } : null;
     renderRegistry();
     renderResults();
     renderYields();
     publicationView.render();
+    siView.render();
     importView.render();
     const requested = names.takeFocusKey();
     // A starting-material choice whose save ended: focused again only when the focus was lost (it was disabled meanwhile).
@@ -1738,7 +1817,7 @@ export function mountCompoundsPage(deps: CompoundsPageDeps): CompoundsPageHandle
     for (const node of Array.from(root.querySelectorAll<HTMLElement>("[data-key]"))) {
       if (node.dataset.key === focusKey && !(node as HTMLButtonElement).disabled) {
         node.focus();
-        if (requested === null && selection && node instanceof HTMLInputElement) node.setSelectionRange(selection.start, selection.end);
+        if (requested === null && selection && (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)) node.setSelectionRange(selection.start, selection.end);
         break;
       }
     }

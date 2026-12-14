@@ -443,6 +443,22 @@ def _op_set_limiting(svc: Any, params: dict[str, Any], choice: HomeChoice) -> di
     return svc.set_limiting(params["experiment_ref"], params["row"])
 
 
+def _op_si_overview(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.si_overview()
+
+
+def _op_si_entry(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.si_entry(params["core_stereo_id"])
+
+
+def _op_set_si_entry(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.set_si_entry(params["core_stereo_id"], params["changes"])
+
+
+def _op_export_si(svc: Any, params: dict[str, Any], choice: HomeChoice) -> dict[str, Any]:
+    return svc.export_si(params["format"], open=params["open"])
+
+
 _OPERATIONS = {"ping": _op_ping, "analyze": _op_analyze, "register": _op_register,
                "retire": _op_retire, "find": _op_find, "compounds": _op_compounds,
                "set_name": _op_set_name, "generate_name": _op_generate_name,
@@ -451,7 +467,9 @@ _OPERATIONS = {"ping": _op_ping, "analyze": _op_analyze, "register": _op_registe
                "publications": _op_publications,
                "compound_files": _op_compound_files, "read_pdf": _op_read_pdf,
                "set_reaction": _op_set_reaction, "route": _op_route,
-               "set_limiting": _op_set_limiting}
+               "set_limiting": _op_set_limiting,
+               "si_overview": _op_si_overview, "si_entry": _op_si_entry,
+               "set_si_entry": _op_set_si_entry, "export_si": _op_export_si}
 
 
 def _capture_operation(op: str, params: dict[str, Any]) -> dict[str, Any]:

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TIMEOUT_MS, NativeClient, OP_TIMEOUTS_MS, type NativePort } from "../src/background/native-client";
-import { GENERATE_NAME_TIMEOUT_MS, type BackgroundReply } from "../src/shared/protocol";
+import { EXPORT_SI_TIMEOUT_MS, GENERATE_NAME_TIMEOUT_MS, type BackgroundReply } from "../src/shared/protocol";
 
 class FakePort implements NativePort {
   sent: Record<string, unknown>[] = [];
@@ -351,7 +351,9 @@ describe("NativeClient: time limit of generate_name", () => {
     for (const op of ["ping", "analyze", "register", "find", "compounds", "set_name", "retire", "set_reaction"] as const) {
       expect(client.timeoutFor(op)).toBe(DEFAULT_TIMEOUT_MS);
     }
-    expect(OP_TIMEOUTS_MS).toEqual({ generate_name: GENERATE_NAME_TIMEOUT_MS, route: GENERATE_NAME_TIMEOUT_MS });
+    expect(client.timeoutFor("export_si")).toBe(EXPORT_SI_TIMEOUT_MS);
+    expect(client.timeoutFor("si_overview")).toBe(DEFAULT_TIMEOUT_MS);
+    expect(OP_TIMEOUTS_MS).toEqual({ generate_name: GENERATE_NAME_TIMEOUT_MS, route: GENERATE_NAME_TIMEOUT_MS, export_si: EXPORT_SI_TIMEOUT_MS });
   });
 
   it("a generate_name request is still waiting after 30 s and times out only after 60 s", async () => {

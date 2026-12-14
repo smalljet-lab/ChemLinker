@@ -116,6 +116,10 @@ export type Op =
   | "publication"
   | "set_publication"
   | "publications"
+  | "si_overview"
+  | "si_entry"
+  | "set_si_entry"
+  | "export_si"
   | "recognition_status"
   | "recognize"
   | "describe_structures"
@@ -717,6 +721,133 @@ export interface PublicationsResult {
   warnings: string[];
 }
 
+// ------------------------------------------------------------------ supporting information (SI)
+// Contract: protocol.py, "Supporting information"; si_model.py. Keep both in step.
+
+export const SI_FORMATS = ["docx", "latex", "both"] as const;
+export type SiFormat = (typeof SI_FORMATS)[number];
+export const SI_FILE_KINDS = ["docx", "tex", "labels", "scheme", "pdf"] as const;
+export type SiFileKind = (typeof SI_FILE_KINDS)[number];
+export const SI_LINE_KEYS = ["yield", "rf", "aspect", "melting_point", "rotation", "nmr", "ir", "hrms"] as const;
+export type SiLineKey = (typeof SI_LINE_KEYS)[number];
+export const SI_PROCEDURE_SOURCES = ["custom", "eln"] as const;
+export type SiProcedureSource = (typeof SI_PROCEDURE_SOURCES)[number];
+export const SI_MISSING_LABELS: Readonly<Record<string, string>> = {
+  reaction: "Reaction (not stored)",
+  procedure: "Procedure",
+  yield: "Yield",
+  "nmr.1H": "1H NMR",
+  "nmr.13C": "13C NMR",
+};
+export const SI_LABEL_PREFIX = "S";
+export const SI_RAC_SUFFIX = "-rac";
+export const SI_FOLDER_NAME = "SI";
+export const MAX_SI_LABEL = 40;
+export const MAX_SI_SPECTRA = 20;
+/** The host may take this long for `export_si` (ChemDraw and Word). */
+export const EXPORT_SI_TIMEOUT_S = 600;
+/** What the extension waits for `export_si`. */
+export const EXPORT_SI_TIMEOUT_MS = (EXPORT_SI_TIMEOUT_S + 60) * 1000;
+export const IR_METHOD_TEXT = "ATR";
+
+export interface SpectrumRef {
+  full_id: string;
+  spectrum_key: string;
+}
+
+export interface SpectrumChoice extends SpectrumRef {
+  nucleus: string | null;
+  title: string | null;
+  mnova_file: string | null;
+  updated_at: string;
+  /** Used in the SI now. */
+  selected: boolean;
+  /** Would be used by the default rule (13C and the spectra of its MestReNova document). */
+  default: boolean;
+}
+
+export interface SiMissing {
+  key: string;
+  label: string;
+}
+
+export interface SiEntry {
+  core_stereo_id: string;
+  /** The selected (for_publi) batch. */
+  id: string;
+  experiment_ref: string;
+  experiment_code: string | null;
+  experiment_url: string | null;
+  name: string | null;
+  /** 1-based, SI order. */
+  position: number;
+  depth: number;
+  label: string;
+  auto_label: string;
+  label_custom: boolean;
+  /** What the SI uses. */
+  procedure: string | null;
+  procedure_source: SiProcedureSource | null;
+  /** The ELN field, for comparing / resetting. */
+  eln_procedure: string | null;
+  /** Every 1D spectrum with a report of the variant's active batches, newest first. */
+  spectra: SpectrumChoice[];
+  spectra_custom: boolean;
+  /** Plain-text preview of the data lines. */
+  lines: { key: SiLineKey; text: string }[];
+  /** A reaction is stored, so a scheme is drawn. */
+  scheme: boolean;
+  missing: SiMissing[];
+  warnings: string[];
+}
+
+export type SiOverviewParams = Record<string, never>;
+export interface SiOverviewResult {
+  /** In SI order. */
+  entries: SiEntry[];
+  /** The SI folder on the registry's PC. */
+  folder: string;
+  warnings: string[];
+}
+
+export interface SiEntryParams {
+  core_stereo_id: string;
+}
+export interface SiEntryResult {
+  /** Null when the variant is not in the SI (no selected for_publi batch). */
+  entry: SiEntry | null;
+  warnings: string[];
+}
+
+/** At least one of label / procedure / spectra; a key left out is kept, null resets. */
+export interface SetSiEntryParams {
+  core_stereo_id: string;
+  label?: string | null;
+  procedure?: string | null;
+  spectra?: SpectrumRef[] | null;
+}
+export interface SetSiEntryResult {
+  entry: SiEntry | null;
+  changed: boolean;
+}
+
+export interface ExportSiParams {
+  format: SiFormat;
+  /** Ask the PC to open the SI folder. Default false. */
+  open?: boolean;
+}
+export interface ExportSiResult {
+  folder: string;
+  files: { kind: SiFileKind; path: string }[];
+  entries: number;
+  /** Entries with something missing. */
+  incomplete: number;
+  schemes: { written: number; kept: number; rendered: number };
+  office: { chemdraw: boolean; word: boolean };
+  opened: boolean;
+  warnings: string[];
+}
+
 export interface ParamsByOp {
   ping: PingParams;
   analyze: AnalyzeParams;
@@ -736,6 +867,10 @@ export interface ParamsByOp {
   publication: PublicationParams;
   set_publication: SetPublicationParams;
   publications: PublicationsParams;
+  si_overview: SiOverviewParams;
+  si_entry: SiEntryParams;
+  set_si_entry: SetSiEntryParams;
+  export_si: ExportSiParams;
   recognition_status: RecognitionStatusParams;
   recognize: RecognizeParams;
   describe_structures: DescribeStructuresParams;
@@ -1377,6 +1512,10 @@ export interface ResultByOp {
   publication: PublicationState;
   set_publication: SetPublicationResult;
   publications: PublicationsResult;
+  si_overview: SiOverviewResult;
+  si_entry: SiEntryResult;
+  set_si_entry: SetSiEntryResult;
+  export_si: ExportSiResult;
   recognition_status: RecognitionStatusResult;
   recognize: RecognizeResult;
   describe_structures: DescribeStructuresResult;
@@ -1468,7 +1607,7 @@ export interface OpenCompoundsRequest {
  */
 export const PAGE_OPS: readonly Op[] = [
   "ping", "find", "compounds", "set_name", "generate_name", "yields", "compound_files", "read_pdf", "route", "set_limiting",
-  "publications",
+  "publications", "si_overview", "si_entry", "set_si_entry", "export_si",
 ];
 
 /**

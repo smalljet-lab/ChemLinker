@@ -828,6 +828,144 @@ it is trimmed and blank lines are dropped; at most
 the file written, ``opened`` is true when the PC was asked to open it, and
 ``message`` (optional) says in plain words why it was not opened.
 
+Supporting information (SI)
+---------------------------
+The registry writes the experimental part of a paper's Supporting Information
+from the batches ticked "for_publi" (see "Publication data"): one entry per
+stereo variant whose selected batch is not retired, in Word (``si.docx``) and
+LaTeX (``si.tex``). Everything comes from the registry; what the user corrects
+(labels, procedure text, NMR choice) is stored in the registry too, so a new
+export reproduces it. Model, rules and line formats in detail:
+``si_model.py`` (CONTRACT) and ``si.py``.
+
+Order. Simplest first: by ``depth`` (the number of steps on the longest path
+from purchased material to the compound, from ``routes.build_route``; 0 when
+no step is known), then by the ``created`` date of the selected batch's
+experiment (``details.created``; unknown last), then by CORE_STEREO in natural
+order. A compound that is a reactant of another entry's experiment therefore
+always comes before it.
+
+Labels. Automatic: :data:`SI_LABEL_PREFIX` + position ("S1", "S2", ...), with
+:data:`SI_RAC_SUFFIX` ("-rac") when the stereo variant's mode is ``rac``. A
+label the user typed (``set_si_entry``) replaces it for that compound and is
+kept on every later export. Two entries with the same label get a warning
+(the export still runs). Labels are used in the headings, under the drawn
+compounds of every scheme, and in a procedure text for compound IDs
+(CORE_STEREO or full batch ID) and for the ELN code of an entry's experiment
+(when that experiment holds exactly one SI entry).
+
+Each entry (exact formats in ``si_model.py``):
+
+* heading: "<name> (<label>)" or "<label>" alone when no name is stored;
+* scheme: the selected batch's experiment as ONE reaction step drawn by
+  ``cdxml.render_route``: its reactants drawn (labelled when they are SI
+  entries), reagents written above the arrow ("K2CO3 (2 eq)"), solvents,
+  temperature and duration below it ("MeCN", "rt", "16 h"), the product
+  drawn and labelled. No scheme (missing ``reaction``) when no reaction is
+  stored for that experiment;
+* procedure: the stored custom text, else the ELN ``procedure`` field of that
+  experiment VERBATIM (paragraphs kept); missing ``procedure`` when neither;
+* data lines, in this order, each left out when it has nothing to say:
+  Yield, Rf, Aspect, Mp, optical rotation, one line per chosen NMR spectrum
+  (1H, 13C, 19F, 31P, then other nuclei), IR, HRMS.
+
+NMR choice. Default: the latest 1D 13C spectrum of the selected batch that has
+a report (not crude, not in purification, not a side product), and with it
+every other such 1D spectrum of the SAME MestReNova document (``mnova_file``,
+which normally holds the 1H). Without a 13C, the latest such 1H and its
+document. The user may tick other spectra of any batch of the same stereo
+variant (``set_si_entry`` ``spectra``); the list then replaces the default
+(``spectra_custom``) until it is set back to null. A chosen spectrum that no
+longer exists is skipped with a warning.
+
+Missing. An entry lists what is missing (``missing``: ``{"key", "label"}``):
+first the keys of :data:`SI_MISSING_LABELS` that apply, then the publication
+data's own ``missing`` (keys of :data:`PUBLICATION_MISSING_LABELS`). The
+export never stops for missing data; it writes what is known.
+
+Operations (``si_overview`` and ``si_entry`` change nothing)::
+
+    si_overview {}                       -> SiOverview
+    si_entry {"core_stereo_id"}          -> {"entry": SiEntry | null, "warnings": [text]}
+    set_si_entry {"core_stereo_id",      # at least one of the three keys below;
+                  "label"?: text|null,   #   a key that is left out is kept, null resets
+                  "procedure"?: long text|null,
+                  "spectra"?: [{"full_id", "spectrum_key"}, ...]|null}
+                                         -> {"entry": SiEntry | null, "changed": bool}
+    export_si {"format": one of SI_FORMATS, "open"?: bool (default false)}
+                                         -> SiExport
+
+    SiOverview = {"entries": [SiEntry, ...],     # in SI order
+                  "folder": text,                # the SI folder (where export_si writes)
+                  "warnings": [text, ...]}
+
+    SiEntry = {"core_stereo_id", "id",           # id: the selected batch's full ID
+               "experiment_ref", "experiment_code", "experiment_url",
+               "name": text|null, "position": int (1..), "depth": int (0..),
+               "label": text, "auto_label": text, "label_custom": bool,
+               "procedure": long text|null,      # what the SI uses
+               "procedure_source": one of SI_PROCEDURE_SOURCES | null,
+               "eln_procedure": long text|null,  # the ELN field, for comparing / resetting
+               "spectra": [SpectrumChoice, ...], # every 1D spectrum with a report of the
+                                                 # variant's active batches, newest first
+               "spectra_custom": bool,
+               "lines": [{"key": one of SI_LINE_KEYS, "text": plain text}, ...],
+               "scheme": bool,                   # a reaction is stored, so a scheme is drawn
+               "missing": [{"key", "label"}, ...],
+               "warnings": [text, ...]}
+
+    SpectrumChoice = {"full_id", "spectrum_key", "nucleus": text|null, "title": text|null,
+                      "mnova_file": text|null, "updated_at": text,
+                      "selected": bool,          # used in the SI now
+                      "default": bool}           # would be used by the default rule
+
+    SiExport = {"folder": text,
+                "files": [{"kind": one of SI_FILE_KINDS, "path": text}, ...],
+                "entries": int, "incomplete": int,     # entries with something missing
+                "schemes": {"written": int,      # new or regenerated .cdxml files
+                            "kept": int,         # .cdxml files the user edited, kept as they are
+                            "rendered": int},    # .pdf made from a .cdxml (LaTeX)
+                "office": {"chemdraw": bool, "word": bool},   # whether each could be used
+                "opened": bool, "warnings": [text, ...]}
+
+``set_si_entry``: ``label`` is one line of at most :data:`MAX_SI_LABEL`
+characters, ``procedure`` at most :data:`MAX_REACTION_LONG_TEXT` characters
+(line breaks allowed), ``spectra`` at most :data:`MAX_SI_SPECTRA` items, each
+an existing 1D spectrum with a report of an active batch of that stereo
+variant (``invalid_argument`` otherwise); duplicates are dropped. Blank text
+counts as null. ``NotFoundError`` for an unknown stereo variant. Settings may
+be stored for a variant that is not (or no longer) in the SI; they apply when
+it is. Stored per stereo variant in the annotation table ``si_entries``
+(canonical JSON ``{"label", "procedure", "spectra"}``), every change in the
+event log (``si_entry_set``). ``entry`` is null when the variant is not in the
+SI. ``changed`` is false when the stored settings were already the same.
+
+The SI folder is ``<registry home>/SI``. ``export_si`` writes into it:
+
+* ``schemes/<CORE_STEREO>.cdxml``, one per entry with a scheme, named by the
+  stable ID (not by the label). ``schemes/manifest.json`` records the SHA-256
+  of every .cdxml the export wrote. A .cdxml whose content no longer matches
+  its record was edited by the user in ChemDraw: it is KEPT as it is (counted
+  in ``kept``); otherwise it is rewritten from the registry. Deleting a file
+  makes the next export write it again.
+* ``latex``: ``si.tex`` (a complete document) and ``labels.tex`` (one macro
+  per label, so ``\\cmpd{<CORE_STEREO>}`` writes the label; si.tex uses it in
+  every heading and procedure), and ``schemes/<CORE_STEREO>.pdf`` made from
+  the .cdxml by the local ChemDraw (EPS) and MiKTeX/TeX Live ``epstopdf``
+  whenever the .pdf is missing or older than the .cdxml. So: edit a .cdxml in
+  ChemDraw, export again (or ``compound-registry si export``), and the PDF
+  follows.
+* ``docx``: ``si.docx``. Each scheme is inserted by the local Word as an
+  embedded ChemDraw object (double-click opens it in ChemDraw). When Word or
+  ChemDraw cannot be used the scheme is written as a line naming its .cdxml
+  file, with a warning. If ``si.docx`` is open in Word (cannot be replaced),
+  the document is written as ``si_<local time>.docx`` with a warning.
+
+ChemDraw and Word are started hidden as NEW processes and quit again; windows
+the user has open are never touched. Problems with them, the folder or a file
+are reported in ``warnings``, never raised. ``open`` asks the system to open
+the folder. The extension waits :data:`EXPORT_SI_TIMEOUT_S` (+60 s) for it.
+
 Which registry
 --------------
 The host NEVER creates a registry: a new, empty one would issue IDs that
@@ -874,6 +1012,9 @@ __all__ = [
     "PUBLICATION_DATA_KEYS", "GROUP_STATUSES", "PUBLICATION_MISSING_LABELS", "OPTICAL_STATUSES",
     "OPTICAL_LABELS", "MAX_ELUENT_SOLVENTS", "MAX_PUBLICATION_TEXT", "MAX_IR_TEXT", "MAX_MZ",
     "MAX_ROTATION", "MAX_PUBLICATION_PAGE_SIZE",
+    "SI_FORMATS", "SI_FILE_KINDS", "SI_LINE_KEYS", "SI_PROCEDURE_SOURCES", "SI_MISSING_LABELS",
+    "SI_LABEL_PREFIX", "SI_RAC_SUFFIX", "SI_FOLDER_NAME", "MAX_SI_LABEL", "MAX_SI_SPECTRA",
+    "EXPORT_SI_TIMEOUT_S", "IR_METHOD_TEXT",
     "CAPTURE_OPS", "MAX_IMAGE_BASE64_CHARS", "MIN_IMAGE_SIDE", "MAX_IMAGE_SIDE",
     "RECOGNITION_MODES", "RECOGNITION_STATES", "RECOGNIZE_TIMEOUT_S",
     "MAX_RECOGNITION_MOLECULES", "MOLECULE_WARNING_CODES", "STRUCTURE_WARNING_CODES",
@@ -923,6 +1064,7 @@ MAX_IGNORED_ITEM_TEXT = 1000
 OPS = ("ping", "analyze", "register", "retire", "find", "compounds", "set_name",
        "generate_name", "set_yield", "yields", "compound_files", "read_pdf",
        "set_reaction", "route", "set_limiting", "publication", "set_publication", "publications",
+       "si_overview", "si_entry", "set_si_entry", "export_si",
        "recognition_status", "recognize", "describe_structures", "reaction_to_chemdraw")
 
 #: The operations of "Capture reaction". The host serves them WITHOUT a
@@ -1079,6 +1221,32 @@ MAX_IR_TEXT = 2000
 MAX_MZ = 100_000
 MAX_ROTATION = 10_000
 MAX_PUBLICATION_PAGE_SIZE = 1000
+
+# ---------------------------------------------------------------- SI (see "Supporting information")
+#: ``format`` of ``export_si``.
+SI_FORMATS = ("docx", "latex", "both")
+#: ``kind`` of a file an export wrote.
+SI_FILE_KINDS = ("docx", "tex", "labels", "scheme", "pdf")
+#: The data lines of an entry, in the order they are written.
+SI_LINE_KEYS = ("yield", "rf", "aspect", "melting_point", "rotation", "nmr", "ir", "hrms")
+#: Where an entry's procedure text comes from.
+SI_PROCEDURE_SOURCES = ("custom", "eln")
+#: What the SI itself can miss (before the publication data's own ``missing``).
+SI_MISSING_LABELS = {
+    "reaction": "Reaction (not stored)", "procedure": "Procedure", "yield": "Yield",
+    "nmr.1H": "1H NMR", "nmr.13C": "13C NMR",
+}
+#: Automatic labels: prefix + position; racemic variants get the suffix.
+SI_LABEL_PREFIX = "S"
+SI_RAC_SUFFIX = "-rac"
+#: The SI folder, inside the registry home folder.
+SI_FOLDER_NAME = "SI"
+MAX_SI_LABEL = 40
+MAX_SI_SPECTRA = 20
+#: ``export_si`` may take this long (ChemDraw and Word); the extension waits 60 s more.
+EXPORT_SI_TIMEOUT_S = 600
+#: Written in the IR line: "IR (ATR): ..." (the publication data has no IR method).
+IR_METHOD_TEXT = "ATR"
 
 #: ``source`` of a stored name: typed by the user, or generated by the local
 #: ChemDraw.
@@ -1429,6 +1597,64 @@ def _params_publications(p: _Params) -> dict[str, Any]:
         "limit": p.whole_number("limit", default=MAX_PUBLICATION_PAGE_SIZE, minimum=1,
                                 maximum=MAX_PUBLICATION_PAGE_SIZE),
     }
+
+
+def _params_si_overview(p: _Params) -> dict[str, Any]:
+    return {}
+
+
+def _params_si_entry(p: _Params) -> dict[str, Any]:
+    return {"core_stereo_id": p.text("core_stereo_id", required=True, max_len=MAX_REF_TEXT).strip()}
+
+
+def _params_set_si_entry(p: _Params) -> dict[str, Any]:
+    """``changes`` holds only the keys that were sent (None: reset to default)."""
+    cs = p.text("core_stereo_id", required=True, max_len=MAX_REF_TEXT).strip()
+    changes: dict[str, Any] = {}
+    p.seen.update(("label", "procedure", "spectra"))
+    if "label" in p.raw:
+        label = p.raw["label"]
+        if label is not None:
+            if not isinstance(label, str) or len(label) > MAX_SI_LABEL or _has_control(label, False):
+                raise p.fail(f"'label' must be one line of at most {MAX_SI_LABEL} characters, or null.")
+            label = label.strip() or None
+        changes["label"] = label
+    if "procedure" in p.raw:
+        text = p.raw["procedure"]
+        if text is not None:
+            if not isinstance(text, str) or len(text) > MAX_REACTION_LONG_TEXT \
+                    or _has_control(text, True):
+                raise p.fail("'procedure' must be text of at most "
+                             f"{MAX_REACTION_LONG_TEXT} characters, or null.")
+            text = text.replace("\r\n", "\n").replace("\r", "\n").strip() or None
+        changes["procedure"] = text
+    if "spectra" in p.raw:
+        spectra = p.raw["spectra"]
+        if spectra is not None:
+            if not isinstance(spectra, list) or len(spectra) > MAX_SI_SPECTRA:
+                raise p.fail(f"'spectra' must be a list of at most {MAX_SI_SPECTRA} items, or null.")
+            refs: list[dict[str, str]] = []
+            for item in spectra:
+                if not isinstance(item, dict) or set(item) != {"full_id", "spectrum_key"} \
+                        or not all(isinstance(item[k], str) and item[k].strip() for k in item) \
+                        or len(item["full_id"]) > MAX_REF_TEXT \
+                        or len(item["spectrum_key"]) > MAX_SPECTRUM_KEY:
+                    raise p.fail("Each item of 'spectra' must be {\"full_id\", \"spectrum_key\"} (text).")
+                ref = {"full_id": item["full_id"].strip(), "spectrum_key": item["spectrum_key"].strip()}
+                if ref not in refs:
+                    refs.append(ref)
+            spectra = refs
+        changes["spectra"] = spectra
+    if not changes:
+        raise p.fail("set_si_entry needs at least one of 'label', 'procedure', 'spectra'.")
+    return {"core_stereo_id": cs, "changes": changes}
+
+
+def _params_export_si(p: _Params) -> dict[str, Any]:
+    fmt = p.text("format", required=True, max_len=10).strip()
+    if fmt not in SI_FORMATS:
+        raise p.fail(f"'format' must be one of {', '.join(SI_FORMATS)}.")
+    return {"format": fmt, "open": p.flag("open", default=False)}
 
 
 def _params_compound_files(p: _Params) -> dict[str, Any]:
@@ -1838,6 +2064,10 @@ _PARAM_READERS = {
     "publication": _params_publication,
     "set_publication": _params_set_publication,
     "publications": _params_publications,
+    "si_overview": _params_si_overview,
+    "si_entry": _params_si_entry,
+    "set_si_entry": _params_set_si_entry,
+    "export_si": _params_export_si,
     "compound_files": _params_compound_files,
     "read_pdf": _params_read_pdf,
     "set_reaction": _params_set_reaction,

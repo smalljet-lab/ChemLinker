@@ -51,7 +51,7 @@ from typing import Any, Callable
 from . import install_host
 from .errors import RegistryError, SlotConflictError
 from .models import MODE_OVERRIDES
-from .protocol import MATCH_MODES, MAX_PRODUCT_INDEX
+from .protocol import MATCH_MODES, MAX_PRODUCT_INDEX, SI_FORMATS
 from .service import EXPORT_FORMATS, RegistryService, create_registry
 
 PROG = "compound-registry"
@@ -795,6 +795,50 @@ def cmd_route(ctx: Context) -> int:
             out(f"  - {note}")
     _print_warnings(result["warnings"])
     return 1 if failed else 0
+
+
+def cmd_si_export(ctx: Context) -> int:
+    """Write the supporting information (Word and / or LaTeX) into the SI folder."""
+    with ctx.service() as svc:
+        result = svc.export_si(ctx.args.format, open=ctx.args.open)
+    if ctx.json:
+        emit_json(result)
+        return 0
+    counts = result["schemes"]
+    out(f"Supporting information: {result['entries']} entries "
+        f"({result['incomplete']} with something missing).")
+    out(f"Folder: {result['folder']}")
+    for f in result["files"]:
+        if f["kind"] not in ("scheme", "pdf"):
+            out(f"  {f['kind']:7s} {f['path']}")
+    out(f"Schemes: {counts['written']} written, {counts['kept']} kept (edited by you), "
+        f"{counts['rendered']} PDF(s) made.")
+    office = result["office"]
+    out("ChemDraw: " + ("used" if office["chemdraw"] else "not used")
+        + ", Word: " + ("used" if office["word"] else "not used") + ".")
+    if result["opened"]:
+        out("Folder opened.")
+    _print_warnings(result["warnings"])
+    return 0
+
+
+def cmd_si_list(ctx: Context) -> int:
+    """List the entries of the supporting information in SI order."""
+    with ctx.service() as svc:
+        overview = svc.si_overview()
+    if ctx.json:
+        emit_json(overview)
+        return 0
+    entries = overview["entries"]
+    if not entries:
+        out("No compound is ticked for publication (for_publi); the supporting information is empty.")
+    for e in entries:
+        missing = ", ".join(m["label"] for m in e["missing"]) or "-"
+        out(f"{e['position']:3d}  {e['label']:<10s} {e['core_stereo_id']:<14s} "
+            f"{e['experiment_code'] or e['experiment_ref']:<14s} missing: {missing}")
+    out(f"Folder: {overview['folder']}")
+    _print_warnings(overview["warnings"])
+    return 0
 
 
 def cmd_limiting(ctx: Context) -> int:
@@ -1561,6 +1605,32 @@ def _limiting_row(text: str) -> int | None:
     return row
 
 
+def add_si_parser(sub, common) -> None:
+    p = sub.add_parser("si", parents=[common],
+                       help="supporting information: write the experimental part, list its entries",
+                       description="The experimental part of a paper's supporting information, "
+                                   "made from the compounds ticked for publication.")
+    commands = p.add_subparsers(dest="si_command", metavar="COMMAND")
+    commands.required = True
+    e = commands.add_parser("export", parents=[common],
+                            help="write si.docx and / or si.tex into the SI folder",
+                            description="Write the supporting information into the SI folder "
+                                        "(<registry home>/SI): Word with the schemes embedded "
+                                        "as ChemDraw objects, and / or LaTeX with the schemes as "
+                                        "PDFs. The schemes are ChemDraw files in the schemes "
+                                        "subfolder; the ones you edited are kept.")
+    e.add_argument("--format", choices=SI_FORMATS, default="both",
+                   help="which files to write (default: both)")
+    e.add_argument("--open", action="store_true", help="open the folder afterwards")
+    e.set_defaults(handler=cmd_si_export)
+    ls = commands.add_parser("list", parents=[common],
+                             help="list the entries in SI order",
+                             description="List the entries of the supporting information: "
+                                         "position, label, CORE_STEREO, experiment and what is "
+                                         "missing.")
+    ls.set_defaults(handler=cmd_si_list)
+
+
 def add_limiting_parser(sub, common) -> None:
     p = sub.add_parser("limiting", parents=[common],
                        help="choose the starting material (SM) of an experiment in routes",
@@ -1850,6 +1920,7 @@ COMMANDS: list[Callable[[Any, argparse.ArgumentParser], None]] = [
     add_publications_parser,
     add_reaction_parser,
     add_route_parser,
+    add_si_parser,
     add_limiting_parser,
     add_spectra_parser,
     add_folders_parser,

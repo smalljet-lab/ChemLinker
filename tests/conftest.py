@@ -25,6 +25,16 @@ def _no_real_chemdraw(monkeypatch):
     monkeypatch.setenv(NO_CHEMDRAW_ENV, "1")
 
 
+#: Set for every test: the Word installed on a developer's PC must never be
+#: started by a test (``si_office.word_available`` then reports "not installed").
+NO_WORD_ENV = "COMPOUND_REGISTRY_NO_WORD"
+
+
+@pytest.fixture(autouse=True)
+def _no_real_word(monkeypatch):
+    monkeypatch.setenv(NO_WORD_ENV, "1")
+
+
 @pytest.fixture(autouse=True)
 def _no_file_opening(monkeypatch):
     monkeypatch.setenv(NO_OPEN_ENV, "1")

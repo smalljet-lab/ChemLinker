@@ -53,6 +53,7 @@ import {
   type YieldRow,
   type YieldsResult,
 } from "../shared/protocol";
+import { isExportSiResult, isSetSiEntryResult, isSiEntryResult, isSiOverviewResult } from "../shared/si-guards";
 import { isPublicationState, isPublicationsResult, isSetPublicationResult, readPublicationHolder } from "../shared/publication-guards";
 
 type Rec = Record<string, unknown>;
@@ -682,6 +683,14 @@ export function isResultOf<K extends Op>(op: K, value: unknown, protocolVersion:
       return isSetPublicationResult(value);
     case "publications":
       return isPublicationsResult(value);
+    case "si_overview":
+      return isSiOverviewResult(value);
+    case "si_entry":
+      return isSiEntryResult(value);
+    case "set_si_entry":
+      return isSetSiEntryResult(value);
+    case "export_si":
+      return isExportSiResult(value);
     default:
       return false;
   }

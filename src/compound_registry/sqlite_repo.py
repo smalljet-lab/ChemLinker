@@ -21,7 +21,7 @@ Design notes
 * Schema 1 has two kinds of tables. ``meta``, ``cores``, ``stereos``,
   ``batches`` and ``events`` are permanent and required: an existing registry
   that lacks one of them is damaged. ``names``, ``spectra``, ``yields``,
-  ``reactions`` and ``publication`` are annotation tables: their rows may change or disappear,
+  ``reactions``, ``publication`` and ``si_entries`` are annotation tables: their rows may change or disappear,
   every change appends an event, and a registry that lacks one of them (or one
   of their columns listed in ``_ANNOTATION_COLUMNS``) gets it on open.
 * ``names`` holds at most one name (meant for the IUPAC name) per stereo
@@ -51,6 +51,12 @@ Design notes
   (``publication_one_per_variant``) allows only one selected row per
   ``core_stereo_id``. Rows are never deleted. Event: ``publication_set``
   (``full_id``, ``selected``, ``data_sha256``).
+* ``si_entries`` holds what the user corrected for the supporting information
+  of a stereo variant (protocol.py, "Supporting information"): one row per
+  ``core_stereo_id``, ``data`` canonical JSON ``{"label", "procedure",
+  "spectra"}`` (each null = the default). A variant without a row has the
+  defaults, so a row with three nulls and no row mean the same. Rows are never
+  deleted. Event: ``si_entry_set`` (``core_stereo_id``, ``data_sha256``).
 * The views ``reaction_overview`` and ``reaction_components``
   (:data:`VIEW_STATEMENTS`) show the stored reactions as plain rows for any
   SQLite program. They hold no data, are not part of the schema version, and
@@ -271,6 +277,11 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     data            TEXT CHECK (data IS NULL OR json_valid(data)),
     updated_at      TEXT NOT NULL
 )""",
+    """CREATE TABLE IF NOT EXISTS si_entries (
+    core_stereo_id  TEXT PRIMARY KEY REFERENCES stereos(core_stereo_id),
+    data            TEXT NOT NULL CHECK (json_valid(data)),
+    updated_at      TEXT NOT NULL
+)""",
     # --- indexes -------------------------------------------------------------
     """CREATE UNIQUE INDEX IF NOT EXISTS publication_one_per_variant
     ON publication(core_stereo_id) WHERE selected = 1""",
@@ -400,13 +411,16 @@ SCHEMA_OBJECTS = frozenset(_OBJECT_NAME.match(statement).group(1)  # type: ignor
 
 # Permanent tables: a registry that lacks one of them has lost data.
 _TABLES = ("meta", "cores", "stereos", "batches", "events")
-_SCHEMA_TABLES = frozenset(_TABLES) | {"names", "spectra", "yields", "reactions", "publication"}
+_SCHEMA_TABLES = frozenset(_TABLES) | {"names", "spectra", "yields", "reactions", "publication",
+                                                "si_entries"}
 
 NAME_EVENTS = ("name_set", "name_removed")
 SPECTRUM_EVENT = "spectrum_recorded"
 YIELD_EVENTS = ("yield_set", "yield_removed")
 _YIELD_SELECT = "SELECT full_id, isolated, analytical, updated_at FROM yields"
 PUBLICATION_EVENT = "publication_set"
+SI_ENTRY_EVENT = "si_entry_set"
+SI_ENTRY_KEYS = ("label", "procedure", "spectra")
 _PUBLICATION_SELECT = ("SELECT p.full_id, p.core_stereo_id, p.selected, p.data, p.updated_at "
                        "FROM publication AS p")
 #: One batch with its stereo variant, its (newest) experiment data, its name and
@@ -2166,6 +2180,65 @@ ORDER BY b.batch_id"""
     @staticmethod
     def _sha256(text: str | None) -> str | None:
         return hashlib.sha256(text.encode("utf-8")).hexdigest() if text is not None else None
+
+    # ------------------------------------------------------------------ supporting information
+    @staticmethod
+    def _si_entry_dict(row: Sequence[Any]) -> dict[str, Any]:
+        data = json.loads(row[1])
+        return {"core_stereo_id": row[0], "data": {k: data.get(k) for k in SI_ENTRY_KEYS},
+                "updated_at": row[2]}
+
+    def get_si_entry(self, core_stereo_id: str) -> dict[str, Any] | None:
+        """The stored SI settings of a stereo variant, ``{"core_stereo_id",
+        "data": {"label", "procedure", "spectra"}, "updated_at"}``, or None
+        when nothing was ever stored for it."""
+        if not isinstance(core_stereo_id, str):
+            return None
+        with self._guard("read supporting information"):
+            row = self._require().execute(
+                "SELECT core_stereo_id, data, updated_at FROM si_entries WHERE core_stereo_id = ?",
+                (core_stereo_id.strip(),)).fetchone()
+        return self._si_entry_dict(row) if row is not None else None
+
+    def list_si_entries(self) -> list[dict[str, Any]]:
+        """Every stored SI settings row as in :meth:`get_si_entry`, by CORE_STEREO."""
+        with self._guard("read supporting information"):
+            rows = self._require().execute(
+                "SELECT core_stereo_id, data, updated_at FROM si_entries "
+                "ORDER BY core_stereo_id").fetchall()
+        return [self._si_entry_dict(r) for r in rows]
+
+    def set_si_entry(self, core_stereo_id: str,
+                     data: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+        """Store the SI settings of a stereo variant: ``data`` has exactly the
+        keys ``label``, ``procedure``, ``spectra`` (each None = default; the
+        caller has validated them). Returns ``(the stored row as in
+        :meth:`get_si_entry` or None, changed)``. Nothing is written when the
+        same settings are stored already, or when there is no row and every
+        value is None. Every change appends one ``si_entry_set`` event
+        (``core_stereo_id``, ``data_sha256`` of the stored JSON). Unknown
+        ``core_stereo_id`` -> ``NotFoundError``."""
+        if not isinstance(data, dict) or set(data) != set(SI_ENTRY_KEYS):
+            raise _invalid("The SI settings must have exactly the keys "
+                           f"{', '.join(SI_ENTRY_KEYS)}.")
+        new_json = canonical_json({k: data[k] for k in SI_ENTRY_KEYS})
+        with self._guard("store supporting information"), self._transaction() as c:
+            cs = self._require_stereo(c, core_stereo_id)
+            old = c.execute("SELECT core_stereo_id, data, updated_at FROM si_entries "
+                            "WHERE core_stereo_id = ?", (cs,)).fetchone()
+            if old is None and all(data[k] is None for k in SI_ENTRY_KEYS):
+                return None, False
+            if old is not None and old[1] == new_json:
+                return self._si_entry_dict(old), False
+            now = self._timestamp()
+            c.execute("INSERT INTO si_entries(core_stereo_id, data, updated_at) VALUES (?, ?, ?) "
+                      "ON CONFLICT(core_stereo_id) DO UPDATE SET data = excluded.data, "
+                      "updated_at = excluded.updated_at", (cs, new_json, now))
+            self._insert_event(c, now, SI_ENTRY_EVENT, None, {
+                "core_stereo_id": cs, "data_sha256": self._sha256(new_json)})
+            row = c.execute("SELECT core_stereo_id, data, updated_at FROM si_entries "
+                            "WHERE core_stereo_id = ?", (cs,)).fetchone()
+        return self._si_entry_dict(row), True
 
     # ------------------------------------------------------------------ reactions
     @staticmethod

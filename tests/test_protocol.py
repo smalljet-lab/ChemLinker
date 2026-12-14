@@ -362,6 +362,7 @@ def test_constants_are_consistent():
     assert set(protocol.OPS) == {"ping", "analyze", "register", "retire", "find", "compounds",
                                  "set_name", "generate_name", "set_yield", "yields",
                                  "publication", "set_publication", "publications",
+                                 "si_overview", "si_entry", "set_si_entry", "export_si",
                                  "compound_files", "read_pdf", "set_reaction", "route",
                                  "set_limiting", "recognition_status", "recognize",
                                  "describe_structures", "reaction_to_chemdraw"}
@@ -782,3 +783,62 @@ def test_capture_ops_follow_the_envelope_rules(op):
     rejected({"id": "e", "v": 2, "op": op, "params": params}, "protocol_mismatch")
     rejected({"id": "e", "v": 1, "op": op, "params": [params]})
     rejected({"id": "e", "v": 1, "op": op, "params": {**params, "extra": 1}})
+
+
+# --------------------------------------------------------------------------- supporting information
+
+def si(op: str, **params) -> dict:
+    return {"id": "s", "v": 1, "op": op, "params": params}
+
+
+def test_si_overview_and_si_entry_readers():
+    assert parse_request(si("si_overview")).params == {}
+    rejected(si("si_overview", x=1))
+    assert parse_request(si("si_entry", core_stereo_id=" 000001_01 ")).params == {
+        "core_stereo_id": "000001_01"}
+    rejected(si("si_entry"))
+    rejected(si("si_entry", core_stereo_id=""))
+    rejected(si("si_entry", core_stereo_id="000001_01", extra=1))
+
+
+def test_set_si_entry_gives_only_the_keys_that_were_sent():
+    def changes(**params):
+        return parse_request(si("set_si_entry", core_stereo_id="000001_01", **params)).params["changes"]
+
+    assert changes(label="  3a ") == {"label": "3a"}
+    assert changes(label=None, procedure=None, spectra=None) == {
+        "label": None, "procedure": None, "spectra": None}
+    assert changes(label="   ") == {"label": None}                      # blank counts as null
+    assert changes(procedure="a\r\nb\rc\n\n") == {"procedure": "a\nb\nc"}
+    assert changes(procedure=" \n ") == {"procedure": None}
+    ref = {"full_id": "000001_01_001", "spectrum_key": "x | 1H | 1D"}
+    assert changes(spectra=[ref, dict(ref), {"full_id": " 000001_01_002", "spectrum_key": "y"}]) == {
+        "spectra": [ref, {"full_id": "000001_01_002", "spectrum_key": "y"}]}     # duplicates dropped
+    assert changes(spectra=[]) == {"spectra": []}
+
+
+def test_set_si_entry_refuses_bad_input():
+    base = {"core_stereo_id": "000001_01"}
+    rejected(si("set_si_entry", **base))                                  # nothing to change
+    rejected(si("set_si_entry", **base, label=5))
+    rejected(si("set_si_entry", **base, label="a" * (protocol.MAX_SI_LABEL + 1)))
+    rejected(si("set_si_entry", **base, label="two\nlines"))
+    rejected(si("set_si_entry", **base, procedure=5))
+    rejected(si("set_si_entry", **base, procedure="x" * (protocol.MAX_REACTION_LONG_TEXT + 1)))
+    rejected(si("set_si_entry", **base, spectra="x"))
+    rejected(si("set_si_entry", **base, spectra=[{"full_id": "a"}]))
+    rejected(si("set_si_entry", **base, spectra=[{"full_id": "a", "spectrum_key": " "}]))
+    rejected(si("set_si_entry", **base, spectra=[{"full_id": "a", "spectrum_key": "k", "x": 1}]))
+    rejected(si("set_si_entry", **base, spectra=[
+        {"full_id": "a", "spectrum_key": "k%d" % i} for i in range(protocol.MAX_SI_SPECTRA + 1)]))
+    rejected(si("set_si_entry", **base, label="a", extra=1))
+    rejected(si("set_si_entry", label="a"))
+
+
+def test_export_si_reader():
+    assert parse_request(si("export_si", format="docx")).params == {"format": "docx", "open": False}
+    assert parse_request(si("export_si", format="both", open=True)).params == {
+        "format": "both", "open": True}
+    rejected(si("export_si"))
+    rejected(si("export_si", format="pdf"))
+    rejected(si("export_si", format="latex", open="yes"))

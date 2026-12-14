@@ -15,7 +15,7 @@ from typing import Any
 
 from . import protocol
 
-__all__ = ["clean_publication_data", "completeness", "neutral_mass"]
+__all__ = ["clean_publication_data", "completeness", "neutral_mass", "ion_formula", "ion_mz"]
 
 _PLACES_FOUND = 4
 _PLACES_OTHER = 2
@@ -263,3 +263,67 @@ def neutral_mass(molfile: str) -> dict[str, Any] | None:
         }
     except Exception:       # RDKit raises plain exceptions for broken input
         return None
+
+
+_FORMULA = re.compile(r"(?:[A-Z][a-z]?[0-9]*)+")
+_ELEMENT_COUNT = re.compile(r"([A-Z][a-z]?)([0-9]*)")
+
+
+def _ion_counts(neutral_formula: object, ion_key: object) -> dict[str, int] | None:
+    """Element counts of the ion of M, or None (see :func:`ion_formula`)."""
+    if not isinstance(neutral_formula, str) or not isinstance(ion_key, str):
+        return None
+    ion = protocol.HRMS_IONS.get(ion_key)
+    if ion is None or _FORMULA.fullmatch(neutral_formula) is None:
+        return None
+    counts: dict[str, int] = {}
+    for element, number in _ELEMENT_COUNT.findall(neutral_formula):
+        counts[element] = counts.get(element, 0) + (int(number) if number else 1)
+    for element, delta in ion[2].items():
+        if element not in protocol.ION_ELEMENT_MASSES:
+            return None
+        counts[element] = counts.get(element, 0) + delta
+        if counts[element] < 0:
+            return None
+    return counts
+
+
+def ion_formula(neutral_formula: str, ion_key: str) -> str | None:
+    """The Hill formula of the ion of M named by ``ion_key`` (a key of
+    ``protocol.HRMS_IONS``): the neutral formula plus the element delta of the
+    ion, without the charge sign ("C8H11N" + "M+H" -> "C8H12N"). Hill order:
+    C, then H, then the other elements alphabetically (all alphabetically
+    without carbon). None when the formula is not a plain Hill formula
+    (charges, dots, brackets), the key is unknown or the ion would remove an
+    atom M does not have. Same rules as ``computeIon`` of the extension."""
+    counts = _ion_counts(neutral_formula, ion_key)
+    if counts is None:
+        return None
+    present = [e for e, n in counts.items() if n > 0]
+    if "C" in present:
+        order = ["C"] + (["H"] if "H" in present else []) \
+            + sorted(e for e in present if e not in ("C", "H"))
+    else:
+        order = sorted(present)
+    return "".join(e if counts[e] == 1 else f"{e}{counts[e]}" for e in order)
+
+
+def ion_mz(neutral: dict[str, Any] | None, ion_key: str) -> float | None:
+    """The calculated m/z of the ion of M named by ``ion_key``: M's
+    monoisotopic mass + the mass of every element the ion adds (or minus every
+    one it removes) - charge x the electron mass (the charge is 1 or -1, so
+    that is also m/z). ``neutral`` is :func:`neutral_mass`'s answer. Full
+    precision (shown with 4 decimals). None without a neutral mass, for a
+    charged M, or when :func:`ion_formula` says the ion cannot be formed."""
+    if not isinstance(neutral, dict) or neutral.get("charge") != 0:
+        return None
+    mass = neutral.get("monoisotopic_mass")
+    if isinstance(mass, bool) or not isinstance(mass, (int, float)):
+        return None
+    if ion_formula(neutral.get("formula"), ion_key) is None:      # type: ignore[arg-type]
+        return None
+    _label, charge, delta = protocol.HRMS_IONS[ion_key]
+    total = float(mass)
+    for element, count in delta.items():
+        total += count * protocol.ION_ELEMENT_MASSES[element]
+    return total - charge * protocol.ELECTRON_MASS

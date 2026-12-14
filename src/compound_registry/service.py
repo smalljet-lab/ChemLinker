@@ -2607,6 +2607,163 @@ class RegistryService:
             "warnings": warnings,
         }
 
+    # ------------------------------------------------------------------ supporting information
+    def _si_data(self) -> Any:
+        """The registry as the SI builder sees it (a
+        :class:`~compound_registry.si_data.RegistrySiData` snapshot)."""
+        from .si_data import RegistrySiData
+        from .si_model import PublicationBatch
+
+        getter = self._reaction_store("get_reaction")
+        for name in ("get_si_entry", "list_si_entries", "set_si_entry", "get_spectra",
+                     "list_publications"):
+            if getattr(self.repo, name, None) is None:
+                raise RegistryError("This storage backend cannot write supporting information.",
+                                    code="not_supported")
+
+        def stored(ref: str) -> dict[str, Any] | None:
+            record = getter(ref)
+            return record.get("data") if isinstance(record, dict) else None
+
+        every = list(self.repo.iter_batches(include_retired=True))
+        active = [b for b in every if not b.retired]
+        yields = self._yields()
+        selected: list[Any] = []
+        for row in self.repo.list_publications(selected_only=True):
+            if row["retired"]:
+                continue
+            optical = self._optical_status(row, [])
+            record = yields.get(row["full_id"])
+            selected.append(PublicationBatch(
+                full_id=row["full_id"], core_stereo_id=row["core_stereo_id"],
+                experiment_ref=row["experiment_ref"], experiment_code=row["experiment_code"],
+                experiment_url=row["experiment_url"], product_index=row["product_index"],
+                stereo_mode=row["stereo_mode"], name=row["name"], data=row["data"],
+                missing=tuple(publication_mod.completeness(row["data"], optical)["missing"]),
+                neutral=publication_mod.neutral_mass(row["molfile"]),
+                isolated=record.isolated if record is not None else None))
+        stereo_of = {b.full_id: b.core_stereo_id for b in active}
+        spectra: dict[str, list[dict[str, Any]]] = {}
+        for record in self.repo.get_spectra():
+            cs = stereo_of.get(record["full_id"])
+            if cs is not None:
+                spectra.setdefault(cs, []).append(record)
+        settings = {e["core_stereo_id"]: e["data"] for e in self.repo.list_si_entries()}
+        return RegistrySiData(active, yields, stored, self._identify,
+                              publication_batches=selected, settings=settings, spectra=spectra,
+                              all_batches=every,
+                              get_limiting=getattr(self.repo, "get_limiting", None))
+
+    def _si_document(self) -> Any:
+        """The supporting information as a :class:`~compound_registry.si_model.Document`
+        (:func:`compound_registry.si.build_document` over the registry)."""
+        from . import si as si_mod
+
+        return si_mod.build_document(self._si_data())
+
+    def _si_folder(self) -> Path:
+        """The SI folder, ``<registry home>/SI``."""
+        return Path(self.config.home) / protocol.SI_FOLDER_NAME
+
+    def _si_warnings(self, document: Any) -> list[str]:
+        return list(dict.fromkeys(list(document.warnings) + self._read_warnings()))
+
+    def si_overview(self) -> dict[str, Any]:
+        """Read-only: every entry of the supporting information in SI order,
+        ``{"entries", "folder", "warnings"}`` (protocol.py, "Supporting
+        information")."""
+        from . import si as si_mod
+
+        document = self._si_document()
+        return {"entries": [si_mod.entry_json(e) for e in document.entries],
+                "folder": str(self._si_folder()), "warnings": self._si_warnings(document)}
+
+    def si_entry(self, core_stereo_id: str) -> dict[str, Any]:
+        """Read-only: the SI entry of one stereo variant, ``{"entry", "warnings"}``;
+        ``entry`` is None when the variant is not in the SI. ``NotFoundError``
+        for an unknown stereo variant."""
+        from . import si as si_mod
+
+        cs = self._core_stereo_arg(core_stereo_id)
+        if self._stereo_molfile(cs) is None:
+            raise NotFoundError(f"No stereo variant {cs!r} is registered.")
+        document = self._si_document()
+        entry = next((e for e in document.entries if e.core_stereo_id == cs), None)
+        return {"entry": si_mod.entry_json(entry) if entry is not None else None,
+                "warnings": self._si_warnings(document)}
+
+    def set_si_entry(self, core_stereo_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        """Store what the user corrected for the SI of a stereo variant:
+        ``changes`` holds only the keys to change among ``label``, ``procedure``
+        and ``spectra`` (None resets one to its default; keys that are left out
+        are kept). Returns ``{"entry", "changed"}``; ``entry`` is None when the
+        variant is not in the SI. Every ``spectra`` item must be an existing 1D
+        spectrum with a report (not crude, in purification or a side product)
+        of an ACTIVE batch of that variant (``invalid_argument`` otherwise);
+        ``NotFoundError`` for an unknown variant. An annotation like a name:
+        written even while the guards block registering, recorded in the event
+        log (``si_entry_set``), automatic backup after a change."""
+        from . import si as si_mod
+
+        cs = self._core_stereo_arg(core_stereo_id)
+        if not isinstance(changes, dict) or not changes \
+                or not set(changes) <= {"label", "procedure", "spectra"}:
+            raise _invalid("set_si_entry needs at least one of 'label', 'procedure', 'spectra'.")
+        if self._stereo_molfile(cs) is None:
+            raise NotFoundError(f"No stereo variant {cs!r} is registered.")
+        if any(getattr(self.repo, name, None) is None
+               for name in ("get_si_entry", "set_si_entry", "get_spectra")):
+            raise RegistryError("This storage backend cannot write supporting information.",
+                                code="not_supported")
+        spectra = changes.get("spectra")
+        if spectra is not None:
+            active = {b.full_id for b in self.repo.iter_batches(include_retired=False)
+                      if b.core_stereo_id == cs}
+            usable = {(r["full_id"], r["spectrum_key"]) for r in si_mod.eligible_spectra(
+                r for r in self.repo.get_spectra(core_stereo_id=cs) if r["full_id"] in active)}
+            for item in spectra:
+                if (item["full_id"], item["spectrum_key"]) not in usable:
+                    raise _invalid(
+                        f"The spectrum {item['spectrum_key']!r} of {item['full_id']} cannot be "
+                        f"used: it must be a 1D spectrum with a report (not crude, in "
+                        f"purification or a side product) of an active batch of {cs}.")
+        stored = self.repo.get_si_entry(cs)
+        merged = dict(stored["data"]) if stored is not None else \
+            {"label": None, "procedure": None, "spectra": None}
+        merged.update({k: ([dict(i) for i in v] if k == "spectra" and v is not None else v)
+                       for k, v in changes.items()})
+        _row, changed = self.repo.set_si_entry(cs, merged)
+        if changed:
+            self._backup_after_write()
+        document = self._si_document()
+        entry = next((e for e in document.entries if e.core_stereo_id == cs), None)
+        return {"entry": si_mod.entry_json(entry) if entry is not None else None,
+                "changed": bool(changed)}
+
+    @staticmethod
+    def _si_office() -> Any:
+        """The module that drives ChemDraw and Word for the SI (replaced in tests)."""
+        from . import si_office
+
+        return si_office
+
+    def export_si(self, format: str, open: bool = False) -> dict[str, Any]:  # noqa: A002
+        """Write the supporting information into the SI folder as ``docx``,
+        ``latex`` or ``both`` and return the ``SiExport`` dict (protocol.py,
+        "Supporting information"): scheme files (``schemes/*.cdxml``, edited
+        ones kept), ``si.docx`` with embedded ChemDraw schemes and / or
+        ``si.tex`` + ``labels.tex`` + scheme PDFs. ``open`` asks the system to
+        open the folder. Problems with files, ChemDraw or Word are
+        ``warnings``, never raised. Nothing in the registry changes."""
+        from . import si_export
+
+        if format not in protocol.SI_FORMATS:
+            raise _invalid(f"Unknown SI format {format!r}; use one of "
+                           f"{', '.join(protocol.SI_FORMATS)}.")
+        return si_export.export(self._si_document(), self._si_folder(), format,
+                                office=self._si_office(), open_folder=bool(open),
+                                opener=self._open_route_file, clock=self.local_clock)
+
     # ------------------------------------------------------------------ export / backup
     def export(self, fmt: str, destination: Path | str, include_retired: bool = True) -> dict[str, Any]:
         """Export every batch to ``destination`` as ``csv`` or ``sdf``."""

@@ -95,7 +95,7 @@ describe("compounds page: the Import view", () => {
   it("is the third view; opening it loads nothing and opens nothing", async () => {
     const ctx = await mount();
     const tab = button(ctx.root, "Import");
-    expect(Array.from(ctx.root.querySelectorAll("nav.view-switch button")).map((b) => b.textContent)).toEqual(["Compounds", "Yields", "Publication", "Import"]);
+    expect(Array.from(ctx.root.querySelectorAll("nav.view-switch button")).map((b) => b.textContent)).toEqual(["Compounds", "Yields", "Publication", "SI", "Import"]);
     expect(tab.getAttribute("aria-pressed")).toBe("false");
     expect($(ctx, "#view-import").hidden).toBe(true);
     tab.click();

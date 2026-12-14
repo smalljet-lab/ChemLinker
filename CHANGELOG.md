@@ -5,6 +5,42 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
+## [Unreleased]
+
+### Added
+
+- **Supporting information (SI) in Word and LaTeX.** The registry writes the
+  experimental part of a paper's SI from the compounds marked "for_publi",
+  simplest first (a compound always comes after the compounds it is made
+  from). Each entry has:
+  - a heading with the compound's name and label;
+  - a reaction scheme drawn by ChemDraw from the stored reaction. The
+    starting materials are drawn, the reagents (with equivalents) are written
+    above the arrow, and the solvents, temperature and reaction time below it;
+  - the ELN procedure, word for word. Compound IDs and the ELN numbers of
+    other SI compounds in it are written as their labels;
+  - the data lines: Yield, Rf, Aspect, Mp, [α]D, ¹H/¹³C NMR (from the
+    MestReNova reports), IR and HRMS (calculated and found m/z).
+- **SI view in the catalogue.** A new **SI** view lists the entries in SI
+  order and shows what is still missing for each one, in red. There you can:
+  - edit the labels (S1, S2, …; "-rac" is added for racemic compounds);
+  - replace the procedure text or go back to the ELN text;
+  - preview the data lines;
+  - export to Word, LaTeX or both.
+- **Choice of NMR spectra.** On a compound's page, each 1D spectrum gets a
+  **Use for publication** box. By default the SI uses the ¹³C spectrum of the
+  for_publi batch and the other spectra of the same MestReNova document.
+- **The SI folder** (`<registry home>\SI`) holds `si.docx`, `si.tex`,
+  `labels.tex` and one ChemDraw file per scheme in `schemes\`.
+  - In Word, each scheme is an embedded ChemDraw object: double-click it to
+    edit it in ChemDraw.
+  - For LaTeX, each scheme is a PDF made from its ChemDraw file, and
+    `\cmpd{<compound ID>}` writes a compound's label.
+  - A scheme file you edited in ChemDraw is kept on the next export, and its
+    PDF is made again.
+  - Command line: `compound-registry si list` and
+    `compound-registry si export [--format docx|latex|both] [--open]`.
+
 ## [0.14.0] - 2026-12-14
 
 ### Added

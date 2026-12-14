@@ -66,6 +66,16 @@ them; :class:`~compound_registry.sqlite_repo.SqliteRepository` has all of them.
   retired batch; ``NotFoundError``; every change recorded in the event log).
   Without them ``publication`` / ``set_publication`` / ``publications`` are
   refused with ``not_supported``.
+* Supporting-information settings (the label, procedure text and NMR choice
+  the user set for a stereo variant, an annotation; see protocol.py,
+  "Supporting information"): ``get_si_entry(core_stereo_id) -> dict | None``
+  (``{"core_stereo_id", "data": {"label", "procedure", "spectra"},
+  "updated_at"}``), ``list_si_entries() -> list[dict]`` and
+  ``set_si_entry(core_stereo_id, data) -> (dict | None, changed)`` (``data``
+  has exactly those three keys, None = default; nothing is written when the
+  same settings are stored already; ``NotFoundError`` for an unknown variant;
+  every change recorded in the event log as ``si_entry_set``). Without them
+  the SI operations are refused with ``not_supported``.
 * Reactions (what an experiment page shows about its reaction, an
   annotation mirrored from the ELN, one per experiment; see protocol.py,
   "Reactions"): ``get_reaction(experiment_ref) -> dict | None``

@@ -135,6 +135,13 @@ describe("constants mirrored from src/compound_registry/protocol.py", () => {
         "MAX_MZ",
         "MAX_ROTATION",
         "MAX_PUBLICATION_PAGE_SIZE",
+        "MAX_SI_LABEL",
+        "MAX_SI_SPECTRA",
+        "SI_FOLDER_NAME",
+        "SI_LABEL_PREFIX",
+        "SI_RAC_SUFFIX",
+        "EXPORT_SI_TIMEOUT_S",
+        "IR_METHOD_TEXT",
         "MIN_IMAGE_SIDE",
         "PDF_CHUNK_BYTES",
         "PROTOCOL_VERSION",
@@ -166,6 +173,18 @@ describe("constants mirrored from src/compound_registry/protocol.py", () => {
     const pyMasses = Object.fromEntries([...masses![1]!.matchAll(/"([A-Za-z]+)": ([\d.]+)/g)].map((m) => [m[1]!, Number(m[2])]));
     expect(pyMasses).toEqual(protocol.ION_ELEMENT_MASSES);
     expect(Number(/^ELECTRON_MASS = ([\d.]+)/m.exec(python)![1])).toBe(protocol.ELECTRON_MASS);
+  });
+
+  it("SI (supporting information) tuples are the same on both sides", () => {
+    expect(tuple("SI_FORMATS")).toEqual([...protocol.SI_FORMATS]);
+    expect(tuple("SI_FILE_KINDS")).toEqual([...protocol.SI_FILE_KINDS]);
+    expect(tuple("SI_LINE_KEYS")).toEqual([...protocol.SI_LINE_KEYS]);
+    expect(tuple("SI_PROCEDURE_SOURCES")).toEqual([...protocol.SI_PROCEDURE_SOURCES]);
+    const labels = /^SI_MISSING_LABELS = \{([^}]*)\}/m.exec(python);
+    expect(labels).not.toBeNull();
+    const py = Object.fromEntries([...labels![1]!.matchAll(/"([^"]+)": "([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
+    expect(py).toEqual(protocol.SI_MISSING_LABELS);
+    expect(protocol.EXPORT_SI_TIMEOUT_MS).toBe((protocol.EXPORT_SI_TIMEOUT_S + 60) * 1000);
   });
 
   it("the extension sends only operations the host knows, and never retire", () => {

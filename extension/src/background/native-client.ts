@@ -14,6 +14,7 @@
  */
 
 import {
+  EXPORT_SI_TIMEOUT_MS,
   GENERATE_NAME_TIMEOUT_MS,
   PROTOCOL_VERSION,
   RECOGNIZE_TIMEOUT_MS,
@@ -82,6 +83,8 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 export const OP_TIMEOUTS_MS: Readonly<Partial<Record<Op, number>>> = {
   generate_name: GENERATE_NAME_TIMEOUT_MS,
   route: GENERATE_NAME_TIMEOUT_MS,
+  // ChemDraw and Word run in the background of the registry's PC.
+  export_si: EXPORT_SI_TIMEOUT_MS,
 };
 
 /**
