@@ -5,6 +5,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
+## [Unreleased]
+
+### Changed
+
+- **Bold analysis names in the SI.** In the Word and LaTeX SI, each data line
+  starts with the name of the analysis in bold: "Yield:", "Rf:", "Aspect:",
+  "Mp:", "HRMS:", "IR", the rotation symbol [α]D and the head of an NMR
+  report ("¹H NMR", "¹³C NMR").
+
+### Fixed
+
+- **Squashed schemes in the Word SI.** A scheme wider than the text column
+  was made narrower but kept its height, so it looked squeezed sideways. It
+  is now scaled down with its proportions kept.
+
 ## [0.15.0] - 2026-12-14
 
 ### Added

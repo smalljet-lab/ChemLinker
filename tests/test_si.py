@@ -289,7 +289,8 @@ def test_rf_line():
         {"solvent": "cyclohexane", "ratio": 80}, {"solvent": "EtOAc", "ratio": 20}]}))
     (para,) = lines(one_entry(f), "rf")
     assert plain(para) == "Rf: 0.25 (cyclohexane/EtOAc 80:20)."
-    assert para == (Run("R"), Run("f", sub=True), Run(": 0.25 (cyclohexane/EtOAc 80:20)."))
+    assert para == (Run("R", bold=True), Run("f", sub=True, bold=True), Run(":", bold=True),
+                    Run(" 0.25 (cyclohexane/EtOAc 80:20)."))
 
     for eluent, expected in (
             ([{"solvent": "EtOAc", "ratio": None}], "Rf: 0.30 (EtOAc)."),
@@ -338,7 +339,8 @@ def test_rotation_line():
     f.add("000001_01", "001", data=pub_data(rotation={
         "value": 12.3, "temperature": 20, "concentration": 1.0, "solvent": "CHCl3"}))
     (para,) = lines(one_entry(f), "rotation")
-    assert para == (Run("[\u03b1]"), Run("D", sub=True), Run("20", sup=True), Run(" = +12.3 ("),
+    assert para == (Run("[\u03b1]", bold=True), Run("D", sub=True, bold=True), Run("20", sup=True, bold=True),
+                    Run(" = +12.3 ("),
                     Run("c", italic=True), Run(" 1.00, CHCl"), Run("3", sub=True), Run(")."))
     assert plain(para) == "[\u03b1]D20 = +12.3 (c 1.00, CHCl3)."
 
@@ -366,7 +368,7 @@ def test_ir_line():
     f = Fake()
     f.add("000001_01", "001", data=pub_data(ir="2929, 1641, 1449, 644 cm-1"))
     (para,) = lines(one_entry(f), "ir")
-    assert para == (Run("IR (ATR): \u03bd"), Run("max", sub=True), Run(" 2929, 1641, 1449, 644 cm"),
+    assert para == (Run("IR", bold=True), Run(" (ATR): \u03bd"), Run("max", sub=True), Run(" 2929, 1641, 1449, 644 cm"),
                     Run(MINUS + "1", sup=True), Run("."))
     assert plain(para) == "IR (ATR): \u03bdmax 2929, 1641, 1449, 644 cm\u22121."
     for stored in ("2929, 1641, 1449, 644", "2929, 1641, 1449, 644 cm\u22121", "2929, 1641, 1449, 644 CM-1",
@@ -390,7 +392,7 @@ def test_hrms_line():
     f.add("000001_01", "001", neutral=amine, data=pub_data(
         hrms={"method": "ESI", "ion": "M+H", "found": 122.0965}))
     (para,) = lines(one_entry(f), "hrms")
-    assert para == (Run("HRMS: (ESI) "), Run("m/z", italic=True), Run(" [M + H]"), Run("+", sup=True),
+    assert para == (Run("HRMS:", bold=True), Run(" (ESI) "), Run("m/z", italic=True), Run(" [M + H]"), Run("+", sup=True),
                     Run(" calculated for C"), Run("8", sub=True), Run("H"), Run("12", sub=True),
                     Run("N"), Run("+", sup=True), Run(": 122.0964; found: 122.0965."))
     assert plain(para) == "HRMS: (ESI) m/z [M + H]+ calculated for C8H12N+: 122.0964; found: 122.0965."
@@ -605,7 +607,30 @@ def test_nmr_line_uses_report_html_when_stored():
     spectra_for(f, spectrum("000001_01_001", "p1 | 13C | 1D", "13C", "13C NMR (CDCl3) 1.0",
                             at="2026-01-01", html_="<sup>13</sup>C NMR (CDCl<sub>3</sub>) 1.0"))
     (para,) = lines(one_entry(f), "nmr")
-    assert para == (Run("13", sup=True), Run("C NMR (CDCl"), Run("3", sub=True), Run(") 1.0."))
+    assert para == (Run("13", sup=True, bold=True), Run("C NMR", bold=True), Run(" (CDCl"), Run("3", sub=True),
+                    Run(") 1.0."))
+
+
+
+def test_the_name_of_each_analysis_is_bold():
+    f = Fake()
+    f.add("000001_01", "001", isolated=40.0, data=pub_data(
+        appearance={"state": "oil", "color": "yellow"},
+        melting_point={"from": 123, "to": None, "decomposes": False}))
+    e = one_entry(f)
+    assert lines(e, "yield") == [(Run("Yield:", bold=True), Run(" 40%."))]
+    assert lines(e, "aspect") == [(Run("Aspect:", bold=True), Run(" yellow oil."))]
+    assert lines(e, "melting_point") == [(Run("Mp:", bold=True), Run(" 123 \u00b0C."))]
+
+
+def test_bold_name_of_nmr_reports():
+    assert si.bold_name("nmr", (Run("1H NMR (400 MHz, CDCl3) \u03b4 7.26."),)) == (
+        Run("1H NMR", bold=True), Run(" (400 MHz, CDCl3) \u03b4 7.26."))
+    assert si.bold_name("nmr", (Run("13C{1H} NMR: \u03b4 128.0."),)) == (
+        Run("13C{1H} NMR", bold=True), Run(": \u03b4 128.0."))
+    assert si.bold_name("nmr", (Run("\u03b4 7.26 (s, 1H, NMR)."),)) == (Run("\u03b4 7.26 (s, 1H, NMR)."),)
+    assert si.bold_name("nmr", (Run("(CDCl3) NMR 1.0."),)) == (Run("(CDCl3) NMR 1.0."),)
+    assert si.bold_name("yield", (Run("no colon."),)) == (Run("no colon."),)
 
 
 # --------------------------------------------------------------------------- procedure

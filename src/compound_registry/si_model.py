@@ -89,6 +89,12 @@ of an entry's experiment ("ABC-006") when that experiment holds exactly one SI
 entry, becomes the run of its label (``compound`` set). Nothing else is
 changed.
 
+The name of the analysis at the start of each data line is bold (the run
+splits shown above are before that; ``si.bold_name``): up to and with the
+first colon ("Yield:", "Rf:", "Aspect:", "Mp:", "HRMS:"), "IR", the rotation
+symbol "[α]D20" (before " ="), and an NMR report's head up to "NMR" ("1H NMR",
+"13C{1H} NMR") when the report starts that way.
+
 Solvent names in the ``rf`` and ``rotation`` lines that read as formulas
 (``routes.is_formula_like``: "Et2O", "CHCl3") get their digit runs as
 subscripts.

@@ -21,6 +21,7 @@ Short version of what is decided here:
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 from datetime import datetime, timezone
@@ -392,6 +393,45 @@ def _line_hrms(data: dict[str, Any], neutral: dict[str, Any] | None) -> Para | N
     return _merge(runs)
 
 
+_NMR_NAME = re.compile(r"[^(:δ]{0,40}?NMR\b")
+
+
+def _name_length(key: str, text: str) -> int:
+    """How many leading characters of a data line are the name of the analysis:
+    up to and with the first colon ("Yield:", "Rf:", "HRMS:"), "IR", the
+    rotation symbol before " =", and an NMR report's head up to "NMR"
+    ("1H NMR", "13C{1H} NMR"). 0 when the line does not start that way."""
+    if key == "nmr":
+        match = _NMR_NAME.match(text)
+        return match.end() if match else 0
+    if key == "ir":
+        return 2 if text.startswith("IR") else 0
+    if key == "rotation":
+        return max(text.find(" ="), 0)
+    return text.find(":") + 1
+
+
+def bold_name(key: str, para: Para) -> Para:
+    """``para`` with the name of the analysis (see ``_name_length``) bold;
+    leading white space is not counted, other styles are kept."""
+    text = plain(para)
+    start = len(text) - len(text.lstrip())
+    end = start + _name_length(key, text[start:])
+    if end <= start:
+        return para
+    out: list[Run] = []
+    pos = 0
+    for run in para:
+        cut = min(max(end - pos, 0), len(run.text))
+        head, tail = run.text[:cut], run.text[cut:]
+        if head:
+            out.append(dataclasses.replace(run, text=head, bold=True))
+        if tail:
+            out.append(dataclasses.replace(run, text=tail))
+        pos += len(run.text)
+    return _merge(out)
+
+
 # --------------------------------------------------------------------------
 # Procedure
 # --------------------------------------------------------------------------
@@ -699,7 +739,7 @@ def _entry(data: SiData, b: PublicationBatch, position: int, depth: int,
 
     def add(key: str, para: Para | None) -> None:
         if para:
-            lines.append(Line(key, para))
+            lines.append(Line(key, bold_name(key, para)))
 
     add("yield", _line_yield(reaction, b))
     if pub is not None:

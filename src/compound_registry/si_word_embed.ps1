@@ -92,8 +92,15 @@ try {
             $shape = $doc.InlineShapes.AddOLEObject('', [string]$item.cdxml, $false, $false,
                                                     $absent, $absent, $absent, $range)
             if ($shape.Width -gt $maxWidth) {
-                $shape.LockAspectRatio = -1
+                # Scale both sides by hand: with LockAspectRatio set, Word
+                # still keeps the height of an inline OLE object when only
+                # its width changes, which squeezes the drawing sideways.
+                $ratio = $maxWidth / [double]$shape.Width
+                $height = [double]$shape.Height * $ratio
+                $shape.LockAspectRatio = 0
                 $shape.Width = [single]$maxWidth
+                $shape.Height = [single]$height
+                $shape.LockAspectRatio = -1
             }
             $embedded++
         }
