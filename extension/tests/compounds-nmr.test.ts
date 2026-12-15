@@ -66,7 +66,7 @@ const rows = (ctx: Ctx) => Array.from(section(ctx).querySelectorAll<HTMLTableRow
 const cellText = (row: HTMLElement, cls: string) => row.querySelector(`td.${cls}`)!.textContent;
 const settingsBox = (ctx: Ctx) => section(ctx).querySelector<HTMLDetailsElement>("details.nmr-settings")!;
 const acronym = (ctx: Ctx) => section(ctx).querySelector<HTMLInputElement>("#nmr-acronym")!;
-const folders = (ctx: Ctx) => section(ctx).querySelector<HTMLTextAreaElement>("#nmr-folders")!;
+const folderField = (ctx: Ctx) => section(ctx).querySelector<HTMLInputElement>("#nmr-folder-add")!;
 const type = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -231,7 +231,7 @@ describe("NMR tab: empty states and messages", () => {
   it("no acronym and no folders: asks to fill the settings, settings are open", async () => {
     const ctx = await mount();
     await openWith(ctx, nmrIndex({ settings: nmrSettings({ acronym: null, suggested_acronym: null, folders: [] }), rows: [], scan: nmrScan({ finished_at: null, folders: [] }) }));
-    expect(section(ctx).querySelector(".nmr-messages")!.textContent).toContain("Enter your ELN acronym");
+    expect(section(ctx).querySelector(".nmr-messages")!.textContent).toContain("Save your ELN acronym");
     expect(settingsBox(ctx).open).toBe(true);
     expect(section(ctx).querySelector(".nmr-status")!.textContent).toBe("");
   });
@@ -254,7 +254,7 @@ describe("NMR tab: empty states and messages", () => {
     await openWith(ctx);
     expect(settingsBox(ctx).open).toBe(false);
     expect(acronym(ctx).value).toBe("ABC");
-    expect(folders(ctx).value).toBe("N:\\nmr\\spectrometer\\data");
+    expect(Array.from(section(ctx).querySelectorAll(".nmr-folder-path")).map((e) => e.textContent)).toEqual(["N:\\nmr\\spectrometer\\data"]);
   });
 
   it("shows unreachable folders and warnings", async () => {
@@ -284,6 +284,18 @@ describe("NMR tab: empty states and messages", () => {
 
 describe("NMR tab: settings", () => {
   const fresh = () => nmrIndex({ settings: nmrSettings({ acronym: null, suggested_acronym: "ABC", folders: [] }), rows: [], scan: nmrScan({ finished_at: null, folders: [] }) });
+  const withFolders = (folders: string[], acronymValue: string | null = "ABC") =>
+    nmrIndex({ settings: nmrSettings({ acronym: acronymValue, folders }), rows: [], scan: nmrScan({ finished_at: null, folders: [] }) });
+  const listed = (ctx: Ctx) => Array.from(section(ctx).querySelectorAll(".nmr-folder-item .nmr-folder-path")).map((e) => e.textContent);
+
+  it("no folder is set by default: the list says so and the form is open", async () => {
+    const ctx = await mount();
+    await openWith(ctx, fresh());
+    expect(listed(ctx)).toEqual([]);
+    expect(section(ctx).querySelector(".nmr-folder-none")!.textContent).toContain("No folder yet");
+    expect(settingsBox(ctx).open).toBe(true);
+    expect(section(ctx).querySelector("textarea")).toBeNull();
+  });
 
   it("pre-fills the suggested acronym and says it is not saved", async () => {
     const ctx = await mount();
@@ -293,65 +305,20 @@ describe("NMR tab: settings", () => {
     expect(section(ctx).querySelector("#nmr-acronym-hint")!.textContent).toContain("not saved");
   });
 
-  it("Save sends the upper-cased acronym and the folder lines, then shows the answer", async () => {
+  it("Save sends only the upper-cased acronym", async () => {
     const ctx = await mount();
     await openWith(ctx, fresh());
     type(acronym(ctx), " abc ");
-    type(folders(ctx), "N:\\a\n\n \\\\srv\\share\\b \n");
     button(section(ctx), "Save").click();
-    expect(ctx.client.last("set_nmr_settings").params).toEqual({ acronym: "ABC", folders: ["N:\\a", "\\\\srv\\share\\b"] });
+    expect(ctx.client.last("set_nmr_settings").params).toEqual({ acronym: "ABC" });
     expect(button(section(ctx), "Save").disabled).toBe(true);
-    ctx.client.last("set_nmr_settings").resolve({
-      ok: true,
-      result: nmrIndex({ settings: nmrSettings({ folders: ["N:\\a", "\\\\srv\\share\\b"] }), rows: [], scan: nmrScan({ state: "running", finished_at: null, started_now: false }) }),
-    });
+    expect(button(section(ctx), "Add folder").disabled).toBe(true);
+    ctx.client.last("set_nmr_settings").resolve({ ok: true, result: withFolders([]) });
     await flush();
     expect(button(section(ctx), "Save").disabled).toBe(false);
-    expect(settingsBox(ctx).open).toBe(false);
     expect(section(ctx).querySelector("#nmr-acronym-hint")!.textContent).toBe("");
-    // new folders: a scan is asked for right away
-    expect(ctx.client.last("nmr_index").params).toEqual({ scan: true });
-  });
-
-  it("typing survives a poll that brings the same settings", async () => {
-    const ctx = await mount();
-    const run = () => ({ ...fresh(), scan: nmrScan({ state: "running", finished_at: null, folders: [] }) });
-    await openWith(ctx, run());
-    type(folders(ctx), "N:\\half typed");
-    ctx.pending()[0]!.fn();
-    ctx.client.last("nmr_index").resolve({ ok: true, result: run() });
-    await flush();
-    expect(folders(ctx).value).toBe("N:\\half typed");
-  });
-
-  it("validation messages: bad acronym and a relative folder send nothing", async () => {
-    const ctx = await mount();
-    await openWith(ctx, fresh());
-    type(acronym(ctx), "1x");
-    type(folders(ctx), "data\\nmr");
-    button(section(ctx), "Save").click();
-    expect(ctx.client.callsOf("set_nmr_settings")).toHaveLength(0);
-    expect(section(ctx).querySelector("#nmr-acronym-error")!.textContent).toContain("starts with a letter");
-    expect(section(ctx).querySelector("#nmr-folders-error")!.textContent).toContain("absolute");
-    expect(acronym(ctx).getAttribute("aria-invalid")).toBe("true");
-    expect(folders(ctx).getAttribute("aria-invalid")).toBe("true");
-    type(acronym(ctx), "ABC");
-    type(folders(ctx), "N:\\ok");
-    button(section(ctx), "Save").click();
-    expect(section(ctx).querySelector("#nmr-acronym-error")!.textContent).toBe("");
-    expect(acronym(ctx).hasAttribute("aria-invalid")).toBe(false);
-    expect(ctx.client.callsOf("set_nmr_settings")).toHaveLength(1);
-  });
-
-  it("a rejected save shows the host's error and keeps the form", async () => {
-    const ctx = await mount();
-    await openWith(ctx, fresh());
-    type(folders(ctx), "N:\\ok");
-    button(section(ctx), "Save").click();
-    ctx.client.last("set_nmr_settings").resolve({ ok: false, error: { code: "invalid_argument", message: "'N:\\ok' is not a folder." } });
-    await flush();
-    expect(section(ctx).querySelector(".nmr-settings [role=alert]")!.textContent).toContain("is not a folder");
-    expect(folders(ctx).value).toBe("N:\\ok");
+    // the acronym alone reads nothing new: no scan
+    expect(scanCalls(ctx)).toHaveLength(1);
   });
 
   it("an empty acronym is sent as null (unset)", async () => {
@@ -360,7 +327,101 @@ describe("NMR tab: settings", () => {
     settingsBox(ctx).open = true;
     type(acronym(ctx), "");
     button(section(ctx), "Save").click();
-    expect(ctx.client.last("set_nmr_settings").params).toEqual({ acronym: null, folders: ["N:\\nmr\\spectrometer\\data"] });
+    expect(ctx.client.last("set_nmr_settings").params).toEqual({ acronym: null });
+  });
+
+  it("a bad acronym sends nothing and is marked", async () => {
+    const ctx = await mount();
+    await openWith(ctx, fresh());
+    type(acronym(ctx), "1x");
+    button(section(ctx), "Save").click();
+    expect(ctx.client.callsOf("set_nmr_settings")).toHaveLength(0);
+    expect(section(ctx).querySelector("#nmr-acronym-error")!.textContent).toContain("starts with a letter");
+    expect(acronym(ctx).getAttribute("aria-invalid")).toBe("true");
+    type(acronym(ctx), "ABC");
+    button(section(ctx), "Save").click();
+    expect(section(ctx).querySelector("#nmr-acronym-error")!.textContent).toBe("");
+    expect(acronym(ctx).hasAttribute("aria-invalid")).toBe(false);
+    expect(ctx.client.callsOf("set_nmr_settings")).toHaveLength(1);
+  });
+
+  it("Add folder saves the list with the new folder at once, clears the field and asks for a scan", async () => {
+    const ctx = await mount();
+    await openWith(ctx, withFolders(["N:\\a"]));
+    type(folderField(ctx), '  "\\\\srv\\share\\nmr"  ');
+    button(section(ctx), "Add folder").click();
+    expect(ctx.client.last("set_nmr_settings").params).toEqual({ folders: ["N:\\a", "\\\\srv\\share\\nmr"] });
+    ctx.client.last("set_nmr_settings").resolve({ ok: true, result: withFolders(["N:\\a", "\\\\srv\\share\\nmr"]) });
+    await flush();
+    expect(listed(ctx)).toEqual(["N:\\a", "\\\\srv\\share\\nmr"]);
+    expect(folderField(ctx).value).toBe("");
+    expect(ctx.client.last("nmr_index").params).toEqual({ scan: true });
+  });
+
+  it("the settings stay open while folders are added (no collapse once complete)", async () => {
+    const ctx = await mount();
+    await openWith(ctx, withFolders([]));
+    expect(settingsBox(ctx).open).toBe(true);
+    type(folderField(ctx), "N:\\mine");
+    button(section(ctx), "Add folder").click();
+    ctx.client.last("set_nmr_settings").resolve({ ok: true, result: withFolders(["N:\\mine"]) });
+    await flush();
+    expect(settingsBox(ctx).open).toBe(true);
+  });
+
+  it("Enter in the folder field adds it", async () => {
+    const ctx = await mount();
+    await openWith(ctx, withFolders([]));
+    type(folderField(ctx), "N:\\mine");
+    folderField(ctx).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(ctx.client.last("set_nmr_settings").params).toEqual({ folders: ["N:\\mine"] });
+  });
+
+  it("a relative or duplicate folder sends nothing and says why", async () => {
+    const ctx = await mount();
+    await openWith(ctx, withFolders(["N:\\a"]));
+    type(folderField(ctx), "data\\nmr");
+    button(section(ctx), "Add folder").click();
+    expect(section(ctx).querySelector("#nmr-folders-error")!.textContent).toContain("absolute");
+    expect(folderField(ctx).getAttribute("aria-invalid")).toBe("true");
+    type(folderField(ctx), "n:\\A");
+    button(section(ctx), "Add folder").click();
+    expect(section(ctx).querySelector("#nmr-folders-error")!.textContent).toContain("already");
+    expect(ctx.client.callsOf("set_nmr_settings")).toHaveLength(0);
+  });
+
+  it("Remove saves the list without that folder", async () => {
+    const ctx = await mount();
+    await openWith(ctx, withFolders(["N:\\a", "N:\\b"]));
+    settingsBox(ctx).open = true;
+    const remove = Array.from(section(ctx).querySelectorAll<HTMLButtonElement>("button")).find((b) => b.getAttribute("aria-label") === "Remove the folder N:\\a")!;
+    remove.click();
+    expect(ctx.client.last("set_nmr_settings").params).toEqual({ folders: ["N:\\b"] });
+    ctx.client.last("set_nmr_settings").resolve({ ok: true, result: withFolders(["N:\\b"]) });
+    await flush();
+    expect(listed(ctx)).toEqual(["N:\\b"]);
+  });
+
+  it("typing in the folder field survives a poll that brings the same settings", async () => {
+    const ctx = await mount();
+    const run = () => ({ ...fresh(), scan: nmrScan({ state: "running", finished_at: null, folders: [] }) });
+    await openWith(ctx, run());
+    type(folderField(ctx), "N:\\half typed");
+    ctx.pending()[0]!.fn();
+    ctx.client.last("nmr_index").resolve({ ok: true, result: run() });
+    await flush();
+    expect(folderField(ctx).value).toBe("N:\\half typed");
+  });
+
+  it("a rejected add shows the host's error and keeps the typed path", async () => {
+    const ctx = await mount();
+    await openWith(ctx, fresh());
+    type(folderField(ctx), "N:\\ok");
+    button(section(ctx), "Add folder").click();
+    ctx.client.last("set_nmr_settings").resolve({ ok: false, error: { code: "invalid_argument", message: "'N:\\ok' is not a folder." } });
+    await flush();
+    expect(section(ctx).querySelector(".nmr-settings [role=alert]")!.textContent).toContain("is not a folder");
+    expect(folderField(ctx).value).toBe("N:\\ok");
   });
 });
 

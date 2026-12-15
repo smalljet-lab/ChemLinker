@@ -5,6 +5,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
+## [0.16.1] - 2026-12-15
+
+### Changed
+
+- **NMR folders are added with a button.** The NMR settings list the folders
+  to check, each with a **Remove** button, and an **Add folder** field (paste
+  a path from the Explorer address bar, press **Add folder** or Enter). Each
+  change is saved at once and a new folder is checked right away. No folder
+  is set by default. The settings stay open while you add folders.
+
 ## [0.16.0] - 2026-12-14
 
 ### Added

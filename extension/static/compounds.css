@@ -316,7 +316,12 @@ table.si-table[aria-busy="true"] { opacity: 0.6; }
 .nmr-settings summary { cursor: pointer; font-weight: 600; }
 .nmr-settings-form { max-width: 48em; }
 .nmr-settings-form input[type="text"] { width: 10em; }
-.nmr-settings-form textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.nmr-settings-form #nmr-folder-add { width: auto; flex: 1; min-width: 20em; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.nmr-folder-add-row { align-items: center; }
+.nmr-folder-list { list-style: none; margin: 4px 0 8px; padding: 0; }
+.nmr-folder-item { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.nmr-folder-path { flex: 1; overflow-wrap: anywhere; font-size: 13px; }
+.nmr-folder-none { color: var(--muted); padding: 3px 0; }
 .nmr-hint { color: var(--muted); }
 .nmr-filter-row { margin: 8px 0; align-items: center; }
 .nmr-filter-row input { min-width: 22em; }

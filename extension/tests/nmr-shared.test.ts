@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isResultOf } from "../src/content/validate";
-import { experimentLabel, experimentsText, filterRows, folderLabel, formatLocalTime, NmrController, noRowsText, parseSettingsForm, scanStatus, settingsComplete, solventsOf } from "../src/compounds/nmr";
-import { MAX_NMR_FOLDERS, NMR_POLL_MS, type BackgroundReply } from "../src/shared/protocol";
+import { experimentLabel, experimentsText, filterRows, folderLabel, formatLocalTime, NmrController, noRowsText, parseAcronym, parseNewFolder, scanStatus, settingsComplete, solventsOf } from "../src/compounds/nmr";
+import { MAX_NMR_FOLDER_TEXT, MAX_NMR_FOLDERS, NMR_POLL_MS, type BackgroundReply } from "../src/shared/protocol";
 import { FakeClient, flush } from "./helpers";
 import { nmrExperiment, nmrIndex, nmrRow, nmrScan, nmrScanFolder, nmrSettings } from "./nmr-fixtures";
 
@@ -64,20 +64,28 @@ describe("scanStatus", () => {
   });
 });
 
-describe("parseSettingsForm", () => {
-  it("trims and upper-cases the acronym, one folder per line, blanks dropped", () => {
-    expect(parseSettingsForm(" abc ", "N:\\a\r\n\r\n  \\\\srv\\share\\b  \nC:/c\n")).toEqual({ ok: true, params: { acronym: "ABC", folders: ["N:\\a", "\\\\srv\\share\\b", "C:/c"] } });
+describe("parseAcronym / parseNewFolder", () => {
+  it("trims and upper-cases the acronym; blank unsets it", () => {
+    expect(parseAcronym(" abc ")).toEqual({ ok: true, acronym: "ABC" });
+    expect(parseAcronym("  ")).toEqual({ ok: true, acronym: null });
   });
-  it("a blank acronym unsets it", () => {
-    expect(parseSettingsForm("  ", "")).toEqual({ ok: true, params: { acronym: null, folders: [] } });
+  it("validates the acronym", () => {
+    expect(parseAcronym("1ABC")).toMatchObject({ ok: false, error: expect.stringContaining("letter") });
+    expect(parseAcronym("AB-C")).toMatchObject({ ok: false });
+    expect(parseAcronym("ABCDEFGHIJK")).toMatchObject({ ok: false });
   });
-  it("validates", () => {
-    expect(parseSettingsForm("1ABC", "")).toMatchObject({ ok: false, errors: { acronym: expect.stringContaining("letter") } });
-    expect(parseSettingsForm("PE-T", "")).toMatchObject({ ok: false });
-    expect(parseSettingsForm("ABCDEFGHIJK", "")).toMatchObject({ ok: false });
-    expect(parseSettingsForm("ABC", "data\\nmr")).toMatchObject({ ok: false, errors: { folders: expect.stringContaining("absolute") } });
-    const many = Array.from({ length: MAX_NMR_FOLDERS + 1 }, (_, i) => `N:\\f${i}`).join("\n");
-    expect(parseSettingsForm("ABC", many)).toMatchObject({ ok: false, errors: { folders: expect.stringContaining(String(MAX_NMR_FOLDERS)) } });
+  it("adds a trimmed folder (Explorer's quotes dropped) after the others", () => {
+    expect(parseNewFolder("  N:\\b  ", ["N:\\a"])).toEqual({ ok: true, folders: ["N:\\a", "N:\\b"] });
+    expect(parseNewFolder('"\\\\srv\\share\\nmr"', [])).toEqual({ ok: true, folders: ["\\\\srv\\share\\nmr"] });
+    expect(parseNewFolder("C:/data/nmr", [])).toEqual({ ok: true, folders: ["C:/data/nmr"] });
+  });
+  it("refuses an empty, relative, duplicate or one-too-many folder", () => {
+    expect(parseNewFolder("   ", [])).toMatchObject({ ok: false, error: expect.stringContaining("path") });
+    expect(parseNewFolder("data\\nmr", [])).toMatchObject({ ok: false, error: expect.stringContaining("absolute") });
+    expect(parseNewFolder("n:\\A\\", ["N:\\a"])).toMatchObject({ ok: false, error: expect.stringContaining("already") });
+    const many = Array.from({ length: MAX_NMR_FOLDERS }, (_, i) => `N:\\f${i}`);
+    expect(parseNewFolder("N:\\new", many)).toMatchObject({ ok: false, error: expect.stringContaining(String(MAX_NMR_FOLDERS)) });
+    expect(parseNewFolder("N:\\" + "x".repeat(MAX_NMR_FOLDER_TEXT), [])).toMatchObject({ ok: false, error: expect.stringContaining("at most") });
   });
   it("settingsComplete needs acronym and a folder", () => {
     expect(settingsComplete(nmrSettings())).toBe(true);

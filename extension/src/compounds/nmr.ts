@@ -22,7 +22,7 @@ import {
 } from "../shared/protocol";
 
 export const NMR_FIRST_SCAN_TEXT = "Reading the NMR folders… (the first time takes long)";
-export const NMR_NEEDS_SETTINGS_TEXT = "Enter your ELN acronym and the NMR folders above, then press Save: the datasets are found from them.";
+export const NMR_NEEDS_SETTINGS_TEXT = "Save your ELN acronym and add the NMR folders to check above: the datasets are found from them.";
 export const NMR_NO_MATCH_TEXT = "No dataset matches the search.";
 
 /** "No dataset with a ABC-… code found yet." */
@@ -120,40 +120,33 @@ export function settingsComplete(settings: NmrSettings): boolean {
   return settings.acronym !== null && settings.acronym !== "" && settings.folders.length > 0;
 }
 
-export interface NmrSettingsErrors {
-  acronym?: string;
-  folders?: string;
-}
-
-export type ParsedNmrSettings = { ok: true; params: { acronym: string | null; folders: string[] } } | { ok: false; errors: NmrSettingsErrors };
-
 const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 
+/** The acronym field -> the acronym to store: trimmed and upper-cased; blank is null (unset). */
+export function parseAcronym(text: string): { ok: true; acronym: string | null } | { ok: false; error: string } {
+  const trimmed = text.trim();
+  if (trimmed === "") return { ok: true, acronym: null };
+  if (!NMR_ACRONYM_PATTERN.test(trimmed)) return { ok: false, error: "The acronym is 1 to 10 letters or digits and starts with a letter (like ABC)." };
+  return { ok: true, acronym: trimmed.toUpperCase() };
+}
+
+function sameFolder(a: string, b: string): boolean {
+  const norm = (p: string) => p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  return norm(a) === norm(b);
+}
+
 /**
- * The form's two texts -> params. The acronym is trimmed and upper-cased (blank:
- * unset); the folders are one per line, blanks dropped.
+ * "Add folder": the typed path (trimmed, surrounding quotes dropped, as Explorer's
+ * "Copy as path" gives it) added to `current` -> the new folder list.
  */
-export function parseSettingsForm(acronymText: string, foldersText: string): ParsedNmrSettings {
-  const errors: NmrSettingsErrors = {};
-  const trimmed = acronymText.trim();
-  let acronym: string | null = null;
-  if (trimmed !== "") {
-    if (!NMR_ACRONYM_PATTERN.test(trimmed)) errors.acronym = "The acronym is 1 to 10 letters or digits and starts with a letter (like ABC).";
-    else acronym = trimmed.toUpperCase();
-  }
-  const folders = foldersText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l !== "");
-  if (folders.length > MAX_NMR_FOLDERS) errors.folders = `At most ${MAX_NMR_FOLDERS} folders.`;
-  else {
-    const long = folders.find((f) => f.length > MAX_NMR_FOLDER_TEXT);
-    const relative = folders.find((f) => !ABSOLUTE_PATH.test(f));
-    if (long !== undefined) errors.folders = `A folder path is longer than ${MAX_NMR_FOLDER_TEXT} characters.`;
-    else if (relative !== undefined) errors.folders = `"${relative}" is not an absolute folder path (like N:\\data\\nmr or \\\\server\\share\\nmr).`;
-  }
-  if (errors.acronym !== undefined || errors.folders !== undefined) return { ok: false, errors };
-  return { ok: true, params: { acronym, folders } };
+export function parseNewFolder(text: string, current: readonly string[]): { ok: true; folders: string[] } | { ok: false; error: string } {
+  const path = text.trim().replace(/^"(.*)"$/, "$1").trim();
+  if (path === "") return { ok: false, error: "Type or paste the path of a folder first." };
+  if (path.length > MAX_NMR_FOLDER_TEXT) return { ok: false, error: `A folder path is at most ${MAX_NMR_FOLDER_TEXT} characters.` };
+  if (!ABSOLUTE_PATH.test(path)) return { ok: false, error: `"${path}" is not an absolute folder path (like N:\\data\\nmr or \\\\server\\share\\nmr).` };
+  if (current.some((f) => sameFolder(f, path))) return { ok: false, error: "This folder is already in the list." };
+  if (current.length >= MAX_NMR_FOLDERS) return { ok: false, error: `At most ${MAX_NMR_FOLDERS} folders.` };
+  return { ok: true, folders: [...current, path] };
 }
 
 // ------------------------------------------------------------------ controller

@@ -16,7 +16,8 @@ import {
   NMR_NEEDS_SETTINGS_TEXT,
   NMR_NO_MATCH_TEXT,
   noRowsText,
-  parseSettingsForm,
+  parseAcronym,
+  parseNewFolder,
   scanStatus,
   settingsComplete,
   solventsOf,
@@ -49,19 +50,22 @@ export function buildNmrView(deps: NmrViewDeps): NmrView {
   });
   const acronymHint = el("p", { class: "small nmr-hint", attrs: { id: "nmr-acronym-hint" } });
   const acronymError = el("p", { class: "small problem", attrs: { id: "nmr-acronym-error" } });
-  const foldersInput = el("textarea", {
-    key: "nmr-folders",
+  const saveButton = el("button", { class: "btn", key: "nmr-save", attrs: { type: "button" }, text: "Save" });
+  const folderList = el("ul", { class: "nmr-folder-list", attrs: { "aria-labelledby": "nmr-folders-label" } });
+  const folderInput = el("input", {
+    key: "nmr-folder-add",
     attrs: {
-      id: "nmr-folders",
-      rows: "4",
+      id: "nmr-folder-add",
+      type: "text",
+      autocomplete: "off",
       spellcheck: "false",
-      wrap: "off",
+      maxlength: String(MAX_NMR_FOLDER_TEXT + 2),
       "aria-describedby": "nmr-folders-hint nmr-folders-error",
-      placeholder: "N:\\nmr\\spectrometer\\data",
+      placeholder: "N:\\data\\nmr",
     },
   });
+  const addButton = el("button", { class: "btn", key: "nmr-folder-add-btn", attrs: { type: "button" }, text: "Add folder" });
   const foldersError = el("p", { class: "small problem", attrs: { id: "nmr-folders-error" } });
-  const saveButton = el("button", { class: "btn", key: "nmr-save", attrs: { type: "button" }, text: "Save" });
   const saveStatus = el("span", { class: "small busy" });
   const saveMessage = el("div", { class: "messages" });
   const settingsSummary = el("summary", { text: "Settings" });
@@ -73,24 +77,49 @@ export function buildNmrView(deps: NmrViewDeps): NmrView {
       "div",
       { class: "nmr-settings-form" },
       el("label", { class: "field", attrs: { for: "nmr-acronym" }, text: "Your ELN acronym" }),
-      acronymInput,
+      el("div", { class: "row" }, acronymInput, saveButton),
       acronymHint,
       acronymError,
-      el("label", { class: "field", attrs: { for: "nmr-folders" }, text: "NMR folders (one absolute path per line)" }),
-      foldersInput,
+      el("p", { class: "field", attrs: { id: "nmr-folders-label" }, text: "NMR folders to check" }),
+      folderList,
+      el("label", { class: "field", attrs: { for: "nmr-folder-add" }, text: "Add a folder" }),
+      el("div", { class: "row nmr-folder-add-row" }, folderInput, addButton),
       el("p", {
         class: "small nmr-hint",
         attrs: { id: "nmr-folders-hint" },
-        text: `The folders that hold the Bruker datasets, for example the spectrometer's data folder and your own. Each at most ${MAX_NMR_FOLDER_TEXT} characters. Only titles and acquisition parameters are read, never the spectra data.`,
+        text: "A folder that holds Bruker datasets, as an absolute path (paste it from the Explorer address bar). It is checked each time this library opens. Only titles and acquisition parameters are read, never the spectra data.",
       }),
       foldersError,
-      el("div", { class: "row" }, saveButton, saveStatus),
+      saveStatus,
       saveMessage,
     ),
   );
 
   let acronymSuggested = false;
   let settingsKey: string | null = null;
+
+  function currentFolders(): string[] {
+    return controller.state.result?.settings.folders ?? [];
+  }
+
+  function renderFolderList(folders: readonly string[]): void {
+    if (folders.length === 0) {
+      folderList.replaceChildren(el("li", { class: "small nmr-folder-none", text: "No folder yet: add the folders to check below." }));
+      return;
+    }
+    folderList.replaceChildren(
+      ...folders.map((path) => {
+        const remove = el("button", {
+          class: "btn small-btn",
+          key: `nmr-folder-remove:${path}`,
+          attrs: { type: "button", "aria-label": `Remove the folder ${path}` },
+          text: "Remove",
+        });
+        remove.addEventListener("click", () => removeFolder(path));
+        return el("li", { class: "nmr-folder-item" }, el("span", { class: "mono nmr-folder-path", text: path }), remove);
+      }),
+    );
+  }
 
   function fillSettings(): void {
     const result = controller.state.result;
@@ -102,34 +131,75 @@ export function buildNmrView(deps: NmrViewDeps): NmrView {
     settingsKey = key;
     acronymSuggested = s.acronym === null && s.suggested_acronym !== null;
     acronymInput.value = s.acronym ?? s.suggested_acronym ?? "";
-    foldersInput.value = s.folders.join("\n");
     acronymHint.textContent = acronymSuggested ? `Suggested from your experiment codes (${s.suggested_acronym}); not saved until you press Save.` : "";
-    if (first || settingsComplete(s)) settings.open = !settingsComplete(s);
+    renderFolderList(s.folders);
+    // open or closed only when the page opens: adding or removing folders keeps it as the user has it
+    if (first) settings.open = !settingsComplete(s);
   }
 
-  function save(): void {
-    acronymError.textContent = "";
+  function showFolderError(message: string): void {
+    foldersError.textContent = message;
+    foldersError.setAttribute("role", "alert");
+    folderInput.setAttribute("aria-invalid", "true");
+    deps.announce(message);
+  }
+
+  function clearFolderError(): void {
     foldersError.textContent = "";
+    folderInput.removeAttribute("aria-invalid");
+  }
+
+  function saveAcronym(): void {
+    acronymError.textContent = "";
     acronymInput.removeAttribute("aria-invalid");
-    foldersInput.removeAttribute("aria-invalid");
-    const parsed = parseSettingsForm(acronymInput.value, foldersInput.value);
+    const parsed = parseAcronym(acronymInput.value);
     if (!parsed.ok) {
-      if (parsed.errors.acronym) {
-        acronymError.textContent = parsed.errors.acronym;
-        acronymError.setAttribute("role", "alert");
-        acronymInput.setAttribute("aria-invalid", "true");
-      }
-      if (parsed.errors.folders) {
-        foldersError.textContent = parsed.errors.folders;
-        foldersError.setAttribute("role", "alert");
-        foldersInput.setAttribute("aria-invalid", "true");
-      }
-      deps.announce(parsed.errors.acronym ?? parsed.errors.folders ?? "");
+      acronymError.textContent = parsed.error;
+      acronymError.setAttribute("role", "alert");
+      acronymInput.setAttribute("aria-invalid", "true");
+      deps.announce(parsed.error);
       return;
     }
-    void controller.save(parsed.params);
+    void controller.save({ acronym: parsed.acronym });
   }
-  saveButton.addEventListener("click", save);
+
+  /** Saved at once; a new folder is checked right away (the controller asks for a scan). */
+  function addFolder(): void {
+    clearFolderError();
+    const parsed = parseNewFolder(folderInput.value, currentFolders());
+    if (!parsed.ok) {
+      showFolderError(parsed.error);
+      return;
+    }
+    void controller.save({ folders: parsed.folders }).then((saved) => {
+      if (saved) {
+        folderInput.value = "";
+        folderInput.focus();
+      }
+    });
+  }
+
+  function removeFolder(path: string): void {
+    clearFolderError();
+    void controller.save({ folders: currentFolders().filter((f) => f !== path) }).then((saved) => {
+      if (saved) folderInput.focus();
+    });
+  }
+
+  saveButton.addEventListener("click", saveAcronym);
+  addButton.addEventListener("click", addFolder);
+  folderInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addFolder();
+    }
+  });
+  acronymInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveAcronym();
+    }
+  });
   acronymInput.addEventListener("input", () => {
     acronymHint.textContent = "";
   });
@@ -290,6 +360,8 @@ export function buildNmrView(deps: NmrViewDeps): NmrView {
     section.setAttribute("aria-busy", String(s.loading && result === null));
 
     saveButton.disabled = s.saving;
+    addButton.disabled = s.saving;
+    for (const b of folderList.querySelectorAll("button")) b.disabled = s.saving;
     saveStatus.textContent = s.saving ? "Saving…" : "";
     saveMessage.replaceChildren(...(s.saveError ? [renderErrorBox(el, s.saveError, "set_nmr_settings")] : []));
     settingsSummary.textContent = result && settingsComplete(result.settings) ? `Settings: ${result.settings.acronym}, ${result.settings.folders.length} ${result.settings.folders.length === 1 ? "folder" : "folders"}` : "Settings";
