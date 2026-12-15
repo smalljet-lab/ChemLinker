@@ -51,7 +51,9 @@ jobs:
           COMPOUND_REGISTRY_LIVE_RECOGNITION: "1"
         run: |
           uv pip install --python .venv/bin/python pytest==9.2.0
-          .venv/bin/python -m pytest -o addopts="" -q -p no:cacheprovider tests/test_recognition_live.py --junitxml=live-results.xml
+          .venv/bin/python -m pytest -o addopts="" -q -rs -p no:cacheprovider tests/test_recognition_live.py --junitxml=live-results.xml
+          # The live tests skip themselves when ChemResolver is not installed: here that is a failure.
+          .venv/bin/python -c "import sys, xml.etree.ElementTree as ET; s = ET.parse('live-results.xml').getroot().iter('testsuite'); n = sum(int(t.get('skipped', 0)) for t in s); print(n, 'skipped'); sys.exit(1 if n else 0)"
       - name: Show the failed tests as annotations
         if: failure()
         run: test -f live-results.xml && .venv/bin/python scripts/ci-annotate-failures.py live-results.xml
