@@ -1108,6 +1108,7 @@ changed, the chemistry software changed), no ID is issued.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -1814,6 +1815,11 @@ def _params_nmr_index(p: _Params) -> dict[str, Any]:
 _WINDOWS_ABSOLUTE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)")
 
 
+def _absolute_folder(path: str) -> bool:
+    """A drive or UNC path; on macOS and Linux also a path from ``/``."""
+    return bool(_WINDOWS_ABSOLUTE.match(path)) or (os.name != "nt" and path.startswith("/"))
+
+
 def _params_set_nmr_settings(p: _Params) -> dict[str, Any]:
     """``changes`` holds only the keys that were sent (acronym None: unset)."""
     changes: dict[str, Any] = {}
@@ -1845,8 +1851,9 @@ def _params_set_nmr_settings(p: _Params) -> dict[str, Any]:
             path = item.strip().strip('"').strip()
             if not path:
                 continue
-            if not _WINDOWS_ABSOLUTE.match(path):
-                raise p.fail(f"'{path}' is not an absolute folder path (like N:\\data\\nmr).")
+            if not _absolute_folder(path):
+                raise p.fail(f"'{path}' is not an absolute folder path (like N:\\data\\nmr, "
+                             "or /Volumes/nmr on a Mac).")
             cleaned.append(path)
         changes["folders"] = cleaned
     if not changes:

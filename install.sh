@@ -60,12 +60,16 @@ main() {
         esac
     done
 
+    check_mac
     find_uv || install_uv
 
-    # Keep Python and the uv cache inside the project folder.
+    # Keep Python and the uv cache inside the project folder. The environment is
+    # built on uv's own Python there, never on one that another program manages
+    # (Homebrew, the system): an update of that Python would break the environment.
     UV_PYTHON_INSTALL_DIR="$ROOT/.python"
     UV_CACHE_DIR="$ROOT/.uv-cache"
-    export UV_PYTHON_INSTALL_DIR UV_CACHE_DIR
+    UV_PYTHON_PREFERENCE=only-managed
+    export UV_PYTHON_INSTALL_DIR UV_CACHE_DIR UV_PYTHON_PREFERENCE
 
     CLI="$ROOT/.venv/bin/compound-registry"
     cd "$ROOT" || fail "Cannot change to $ROOT."
@@ -102,6 +106,18 @@ fail() {
     echo ""
     echo "ERROR: $1"
     exit 1
+}
+
+# On a Mac: ChemLinker needs Apple silicon (RDKit in the pinned version exists for
+# nothing else), and a Terminal that is not running under Rosetta.
+check_mac() {
+    [ "$(uname -s)" = "Darwin" ] || return 0
+    if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = "1" ]; then
+        fail "This Terminal runs under Rosetta (like on an Intel Mac). Quit Terminal, select it in the Finder (Applications, Utilities), choose File, Get Info, untick 'Open using Rosetta', open Terminal again and run this again."
+    fi
+    if [ "$(uname -m)" != "arm64" ]; then
+        fail "ChemLinker needs a Mac with Apple silicon (M1 or newer). RDKit, the chemistry library it is built on, does not exist for Macs with an Intel processor in the version ChemLinker uses."
+    fi
 }
 
 can_ask() {

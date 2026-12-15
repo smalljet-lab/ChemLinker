@@ -169,7 +169,7 @@ def test_the_record_does_not_depend_on_line_endings(tmp_path, monkeypatch):
     text = recognition_install.requirements_path().read_bytes().replace(b"\r\n", b"\n")
     copy = tmp_path / "requirements.txt"
     copy.write_bytes(text.replace(b"\n", b"\r\n"))
-    monkeypatch.setattr(recognition_install, "requirements_path", lambda: copy)
+    monkeypatch.setattr(recognition_install, "requirements_path", lambda platform=None: copy)
     assert recognition.install_state(home)["installed"] is True
 
 

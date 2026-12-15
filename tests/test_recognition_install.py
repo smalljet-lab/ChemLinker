@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from compound_registry import recognition, recognition_install
+from compound_registry.errors import RegistryError
 from compound_registry.cli import main
 from compound_registry.errors import RegistryError
 from compound_registry.recognition_install import ModelFile, Tools
@@ -62,7 +63,8 @@ class Machine:
         self.served = {m.url: (zipped(m.member, CONTENT[m.name]) if m.member else CONTENT[m.name])
                        for m in models}
         self.tools = Tools(find_uv=lambda: self.uv, run=self.run, open_url=self.open_url,
-                           say=self.lines.append)
+                           say=self.lines.append, platform="win32",
+                           support_problem=lambda: None)
 
     def run(self, command, timeout=None):
         self.commands.append([str(part) for part in command])
@@ -110,10 +112,13 @@ def test_the_real_model_list_is_complete_and_pinned():
     assert all(m.member for m in real[2:]) and not any(m.member for m in real[:2])
 
 
+def _pins(path: Path) -> list[str]:
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")]
+
+
 def test_the_requirements_are_pinned_exactly():
-    lines = [line.strip() for line in
-             recognition_install.requirements_path().read_text(encoding="utf-8").splitlines()
-             if line.strip() and not line.startswith("#")]
+    lines = _pins(recognition_install.requirements_path("win32"))
     assert len(lines) == 122
     for line in lines:
         assert "==" in line or " @ https://github.com/" in line, line
@@ -124,11 +129,71 @@ def test_the_requirements_are_pinned_exactly():
         "RxnScribe/archive/ad6b1c75d40e563e68deca0491918885948d69c7.zip")
     assert by_name["molscribe"].endswith(
         "MolScribe/archive/7296a30413eb55436702011efdff78131f66d162.zip")
-    overrides = [line for line in
-                 recognition_install.overrides_path().read_text(encoding="utf-8").splitlines()
-                 if line.strip() and not line.startswith("#")]
+    overrides = _pins(recognition_install.overrides_path("win32"))
     assert overrides == [by_name["molscribe"]]
-    assert "git+" not in recognition_install.requirements_path().read_text(encoding="utf-8")
+    assert "git+" not in recognition_install.requirements_path("win32").read_text(encoding="utf-8")
+    assert recognition_install.pip_options("win32") == (
+        "--extra-index-url", "https://download.pytorch.org/whl/cpu",
+        "--index-strategy", "unsafe-best-match")
+    assert recognition_install.requirements_path("linux") == \
+        recognition_install.requirements_path("win32")
+
+
+def test_the_mac_pins_differ_from_the_windows_pins_only_where_a_mac_needs_it():
+    windows = _pins(recognition_install.requirements_path("win32"))
+    mac = _pins(recognition_install.requirements_path("darwin"))
+    assert recognition_install.requirements_path("darwin").name == \
+        "recognition_requirements_macos.txt"
+    assert sorted(set(windows) - set(mac)) == [
+        "pillow==9.5.0", "torch==2.15.0+cpu", "torchvision==0.29.2+cpu"]
+    assert sorted(set(mac) - set(windows)) == [
+        "pillow==10.4.0", "torch==2.15.0", "torchvision==0.29.2", "uvloop==0.24.0"]
+    overrides = _pins(recognition_install.overrides_path("darwin"))
+    molscribe = [line for line in windows if line.startswith("molscribe @ ")]
+    assert overrides == [*molscribe, "pillow==10.4.0", 'pyonmttok ; sys_platform == "never"']
+    assert "git+" not in recognition_install.requirements_path("darwin").read_text(encoding="utf-8")
+    assert recognition_install.pip_options("darwin") == ()
+
+
+@pytest.mark.parametrize("machine, version, problem", [
+    ("arm64", "14.0", None),
+    ("arm64", "15.3.1", None),
+    ("arm64", "26.1", None),
+    ("arm64", "", None),                                    # unknown: uv will tell
+    ("x86_64", "15.3", "needs a Mac with Apple silicon (M1 or newer)"),
+    ("arm64", "13.6.4", "needs macOS 14 (Sonoma) or newer; this Mac has macOS 13.6.4"),
+])
+def test_which_macs_can_have_the_recognition(machine, version, problem):
+    reason = recognition_install.unsupported_reason("darwin", machine, version)
+    if problem is None:
+        assert reason is None
+    else:
+        assert problem in reason and "ChemLinker itself works without it" in reason
+
+
+def test_only_a_mac_has_limits():
+    for platform in ("win32", "linux"):
+        assert recognition_install.unsupported_reason(platform, "x86_64", "") is None
+
+
+def test_install_stops_before_anything_on_a_mac_that_cannot_run_it(tmp_path, machine):
+    machine.tools.platform = "darwin"
+    machine.tools.support_problem = lambda: "ChemResolver needs a Mac with Apple silicon"
+    with pytest.raises(RegistryError, match="needs a Mac with Apple silicon") as info:
+        recognition_install.install(tmp_path / "recognition", tools=machine.tools)
+    assert info.value.code == "recognition_install_failed"
+    assert machine.commands == [] and machine.urls == []
+    assert not (tmp_path / "recognition").exists()
+
+
+def test_install_on_a_mac_takes_the_mac_pins(tmp_path, machine):
+    machine.tools.platform = "darwin"
+    home = tmp_path / "recognition"
+    recognition_install.install(home, tools=machine.tools)
+    assert machine.commands[1] == [
+        "uv", "pip", "install", "--python", str(recognition.env_python(home)),
+        "-r", str(recognition_install.requirements_path("darwin")),
+        "--overrides", str(recognition_install.overrides_path("darwin"))]
 
 
 def test_the_main_project_gets_no_new_dependency():
@@ -146,8 +211,8 @@ def test_install_creates_everything_and_marks_it_last(tmp_path, machine, small_m
     assert machine.commands[0] == ["uv", "venv", str(home / "env"), "--python", "3.12"]
     assert machine.commands[1] == [
         "uv", "pip", "install", "--python", python,
-        "-r", str(recognition_install.requirements_path()),
-        "--overrides", str(recognition_install.overrides_path()),
+        "-r", str(recognition_install.requirements_path("win32")),
+        "--overrides", str(recognition_install.overrides_path("win32")),
         "--extra-index-url", "https://download.pytorch.org/whl/cpu",
         "--index-strategy", "unsafe-best-match"]
     assert machine.commands[2][:3] == [python, "-I", "-c"] and "import torch" in machine.commands[2][3]

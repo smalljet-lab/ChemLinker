@@ -20,7 +20,9 @@ from compound_registry.cli import build_parser
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ("install.ps1", "install.sh", "update.ps1", "update.sh", "install.cmd", "update.cmd")
 SH = shutil.which("sh")
-POWERSHELL = shutil.which("powershell")
+# Windows PowerShell 5.1, which install.ps1 / update.ps1 are written for. Elsewhere
+# "powershell" can be PowerShell 7 (the macOS CI runner has it): not the same program.
+POWERSHELL = shutil.which("powershell") if sys.platform == "win32" else None
 GIT = shutil.which("git")
 CMD = shutil.which("cmd") if sys.platform == "win32" else None
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from pathlib import Path
 
@@ -246,6 +247,7 @@ def test_onedrive_env_var(tmp_path, monkeypatch):
     assert sync_folder_warning(tmp_path / "CorpSyncOther" / "r.sqlite") is None
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="UNC paths exist on Windows only")
 def test_unc_path_warns():
     assert sync_folder_warning(Path(r"\\server\share\registry.sqlite")) is not None
 

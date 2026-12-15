@@ -379,9 +379,10 @@ def test_without_rxnscribe_installed_peek_counts_as_not_pinned(worker):
 def test_the_commit_of_peek_is_the_pinned_rxnscribe(worker):
     from compound_registry import recognition_install
 
-    text = recognition_install.requirements_path().read_text(encoding="utf-8")
-    (line,) = [line for line in text.splitlines() if line.startswith("rxnscribe @ ")]
-    assert line.endswith("/" + worker.RXNSCRIBE_COMMIT + ".zip")
+    for platform in ("win32", "darwin"):
+        text = recognition_install.requirements_path(platform).read_text(encoding="utf-8")
+        (line,) = [line for line in text.splitlines() if line.startswith("rxnscribe @ ")]
+        assert line.endswith("/" + worker.RXNSCRIBE_COMMIT + ".zip")
 
 
 def test_a_sequence_that_never_ends_gives_nothing_like_predict_images(worker, monkeypatch):

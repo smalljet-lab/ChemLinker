@@ -199,6 +199,7 @@ class Run:
         self.recogniser = recogniser or Recogniser()
         env.setdefault("recognition_status", self.recogniser.status)
         env.setdefault("recognition_install", self.recogniser.install)
+        env.setdefault("recognition_unsupported", lambda: None)
         tools = {"node": "node-exe", "npm": "npm-exe"} if node else {}
         self.env = Environment(
             ask=self.script.ask, say=self.script.say, can_ask=can_ask, target=target,
@@ -1330,6 +1331,29 @@ def test_chemrecogniser_without_a_question(target, root, tmp_path, options, inst
     assert run(**options) == 0
     assert there.installs == installs
     assert not run.script.asked("ChemResolver")
+
+
+INTEL_MAC = "ChemResolver needs a Mac with Apple silicon (M1 or newer): (stand-in)"
+
+
+def test_chemrecogniser_is_not_offered_where_it_cannot_run(target, root):
+    run = Run(target, root, "", "y", "ABC", "", "", "", "",
+              recognition_unsupported=lambda: INTEL_MAC)
+    assert run(recognition=None) == 0
+    assert not run.script.asked("ChemResolver")
+    assert run.recogniser.installs == 0
+    assert f"ChemResolver is left out: {INTEL_MAC}" in run.text
+
+
+@pytest.mark.parametrize("options, says", [
+    ({"yes": True, "create_registry": True, "recognition": "yes"}, True),
+    ({"yes": True, "create_registry": True}, False),
+])
+def test_chemrecogniser_where_it_cannot_run_without_a_question(target, root, options, says):
+    run = Run(target, root, recognition_unsupported=lambda: INTEL_MAC)
+    assert run(**options) == 0
+    assert run.recogniser.installs == 0
+    assert ("ChemResolver is left out" in run.text) is says
 
 
 def test_dry_run_only_says_what_would_be_installed(target, root, tmp_path):

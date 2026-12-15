@@ -78,6 +78,7 @@ describe("parseAcronym / parseNewFolder", () => {
     expect(parseNewFolder("  N:\\b  ", ["N:\\a"])).toEqual({ ok: true, folders: ["N:\\a", "N:\\b"] });
     expect(parseNewFolder('"\\\\srv\\share\\nmr"', [])).toEqual({ ok: true, folders: ["\\\\srv\\share\\nmr"] });
     expect(parseNewFolder("C:/data/nmr", [])).toEqual({ ok: true, folders: ["C:/data/nmr"] });
+    expect(parseNewFolder("/Volumes/NMR/data", [])).toEqual({ ok: true, folders: ["/Volumes/NMR/data"] });
   });
   it("refuses an empty, relative, duplicate or one-too-many folder", () => {
     expect(parseNewFolder("   ", [])).toMatchObject({ ok: false, error: expect.stringContaining("path") });

@@ -120,7 +120,8 @@ export function settingsComplete(settings: NmrSettings): boolean {
   return settings.acronym !== null && settings.acronym !== "" && settings.folders.length > 0;
 }
 
-const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+/** A drive or UNC path (Windows), or a path from "/" (macOS, Linux); the registry program checks it again for its own system. */
+const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/;
 
 /** The acronym field -> the acronym to store: trimmed and upper-cased; blank is null (unset). */
 export function parseAcronym(text: string): { ok: true; acronym: string | null } | { ok: false; error: string } {
@@ -143,7 +144,7 @@ export function parseNewFolder(text: string, current: readonly string[]): { ok: 
   const path = text.trim().replace(/^"(.*)"$/, "$1").trim();
   if (path === "") return { ok: false, error: "Type or paste the path of a folder first." };
   if (path.length > MAX_NMR_FOLDER_TEXT) return { ok: false, error: `A folder path is at most ${MAX_NMR_FOLDER_TEXT} characters.` };
-  if (!ABSOLUTE_PATH.test(path)) return { ok: false, error: `"${path}" is not an absolute folder path (like N:\\data\\nmr or \\\\server\\share\\nmr).` };
+  if (!ABSOLUTE_PATH.test(path)) return { ok: false, error: `"${path}" is not an absolute folder path (like N:\\data\\nmr or \\\\server\\share\\nmr, or /Volumes/nmr on a Mac).` };
   if (current.some((f) => sameFolder(f, path))) return { ok: false, error: "This folder is already in the list." };
   if (current.length >= MAX_NMR_FOLDERS) return { ok: false, error: `At most ${MAX_NMR_FOLDERS} folders.` };
   return { ok: true, folders: [...current, path] };

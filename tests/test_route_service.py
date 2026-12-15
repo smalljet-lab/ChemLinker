@@ -289,15 +289,29 @@ def test_route_opening_failure_is_a_message(example_home, monkeypatch):
     assert "ChemDraw" in r["open_message"] and r["warnings"] == []
 
 
-def test_route_default_opener_is_windows_only(example_home, monkeypatch):
+def test_route_default_opener_is_windows_and_macos_only(example_home, monkeypatch):
     Fakes().install(monkeypatch)
     monkeypatch.delenv(NO_OPEN_ENV)
     monkeypatch.delattr(os, "startfile", raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
     with service(example_home) as svc:
         r = svc.route("EX0004_01")
     assert r["opened"] is False and "only opened automatically on Windows" in r["open_message"]
 
 
+def test_route_default_opener_on_macos_is_the_system_opener(example_home, monkeypatch):
+    Fakes().install(monkeypatch)
+    monkeypatch.delenv(NO_OPEN_ENV)
+    monkeypatch.delattr(os, "startfile", raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    used = Opener()
+    monkeypatch.setattr(service_mod, "open_with_system", used)
+    with service(example_home) as svc:
+        r = svc.route("EX0004_01")
+    assert r["opened"] is True and used.calls == [r["file"]["path"]]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows paths")
 def test_route_default_opener_on_windows_leaves_the_job(example_home, monkeypatch):
     """Firefox kills the host's Job object when it closes the host, so the
     default opener must not be os.startfile (ChemDraw would die with the

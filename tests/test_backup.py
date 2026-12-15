@@ -214,11 +214,15 @@ def test_verify_backup_problems(tmp_path):
     assert "not a compound registry" in verify_backup(foreign)
 
 
-def test_readonly_target_for_drive_and_unc_paths(tmp_path):
+def test_readonly_target_for_drive_paths(tmp_path):
     target, is_uri = readonly_target(tmp_path / "a b#c.sqlite")
     assert is_uri and target.endswith("?mode=ro")
     assert target.startswith("file:///") or (os.name != "nt" and target.startswith("file:/"))
     assert "a%20b%23c.sqlite" in target  # special characters are escaped
+
+
+@pytest.mark.skipif(os.name != "nt", reason="UNC paths exist on Windows only")
+def test_readonly_target_for_unc_paths():
     for unc in (r"\\server\share\backups\registry-20261117-083000.sqlite",
                 "//server/share/backups/registry.sqlite"):
         target, is_uri = readonly_target(Path(unc))

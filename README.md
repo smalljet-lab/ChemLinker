@@ -21,7 +21,8 @@ same PC. The registry is one folder that you choose and back up.
 | What | Needed |
 | --- | --- |
 | Windows 10 or 11 | Fully supported. |
-| macOS, Linux | Not supported yet. The registry, the extension and the command-line tool are written to work there, but this has not been tried and the automatic tests run on Windows only. The ChemDraw and MestReNova integration are Windows only. |
+| macOS | macOS 14 (Sonoma) or newer on a Mac with Apple silicon (M1 or newer). Macs with an Intel processor cannot run it. Everything works except the functions that control ChemDraw or MestReNova; see [Install on a Mac](#install-on-a-mac). |
+| Linux | Not supported. The installer is written to work there, but it is not tested. |
 | Browser | Firefox 140 or newer, or Chrome 120 or newer. Read [which Firefox](#3-load-the-extension-in-the-browser) before you start. |
 | ELN | Sciformation, served over https at the root of its host. The default address is `https://sciformation.chemie.unibas.ch`; any other address is a setting, see [Using another Sciformation address](#using-another-sciformation-address). |
 | uv | The Python package manager the project uses. The installer offers to install it. You do not need to install Python yourself. |
@@ -31,7 +32,7 @@ same PC. The registry is one folder that you choose and back up.
 | Reading reactions from the screen (optional) | An extra part of about 2.8 GB on disk that uses about 2.5 GB of memory while it runs. No graphics card is needed. See [Capture a reaction from the screen](#capture-a-reaction-from-the-screen-optional). |
 
 No administrator rights are needed. Everything is installed for the current
-Windows user only.
+user only.
 
 ## Install on Windows
 
@@ -132,21 +133,56 @@ folder.
 
 Finally, reload the ELN tabs that are open.
 
-## Install on macOS or Linux
+## Install on a Mac
 
-In a terminal, in the project folder:
+You need a Mac with Apple silicon (M1 or newer) and macOS 14 (Sonoma) or
+newer. To check: Apple menu, **About This Mac**: the line **Chip** says
+"Apple M..." and **macOS** gives the version.
 
-```
-sh install.sh
-```
+1. **Get the project folder.** Download **Source code (zip)** of the newest
+   release from <https://github.com/smalljet-lab/ChemLinker/releases>. The
+   Finder unpacks it in Downloads. Move the folder to your home folder (the
+   one with the house icon) and call it `ChemLinker`.
+   - Do not leave it in Downloads, Desktop or Documents. macOS protects these
+     folders, and the browser may then not be allowed to start the registry
+     program. Desktop and Documents may also be synced to iCloud.
+   - The same goes for the data folder: keep the default (`CompoundRegistry`
+     in your home folder) or choose another folder outside these three.
+2. **Run the installer in Terminal.** Open Terminal (Applications,
+   Utilities), type `cd ` (with a space after it), drag the `ChemLinker`
+   folder from the Finder into the Terminal window, press Return, then type:
 
-The questions and the steps are the same as on Windows. Differences:
+   ```
+   sh install.sh
+   ```
 
-- The MestReNova add-on and the ChemDraw functions are not available.
+   The questions are the same as on Windows (see
+   [Run the installer](#2-run-the-installer)). If uv is missing, the installer
+   offers to install it. The MestReNova question is not asked.
+   ChemResolver ("Capture reaction") can be installed on a Mac like on
+   Windows.
+3. **Load the extension** as on Windows (see
+   [Load the extension in the browser](#3-load-the-extension-in-the-browser)):
+   the `.xpi` in Firefox ESR, or the `chrome-extension` folder in Chrome. In
+   the Finder, the project folder is the `ChemLinker` folder in your home
+   folder. Firefox ESR for Mac is on
+   <https://www.mozilla.org/firefox/enterprise/>.
+
+What is different from Windows:
+
+- **Not available:** names from ChemDraw (type or paste a name instead), the
+  MestReNova add-on, and the other functions that control ChemDraw or Word
+  directly. Synthesis routes are still written as ChemDraw files (`.cdxml`)
+  into the compound's folder, and the Mac opens them with ChemDraw if it is
+  installed.
+- The keyboard shortcut for **Capture reaction** is **Option+Shift+R**.
+- To update, close the browsers, then run `sh update.sh` in Terminal in the
+  project folder.
 - "Chrome" means Google Chrome. Chromium, Edge and Brave are not set up.
-- A Firefox installed as a snap or flatpak package runs in a sandbox and may
-  not be able to start the registry program. If the panel cannot reach the
-  program, use a Firefox installed the ordinary way.
+
+Linux uses the same `sh install.sh`, but it is not tested. A Firefox
+installed as a snap or flatpak package runs in a sandbox and may not be able
+to start the registry program; use a Firefox installed the ordinary way.
 
 ## Using another Sciformation address
 
@@ -167,8 +203,8 @@ keep it. Nothing has to be built.
 
 1. Close Firefox, Chrome and MestReNova. The program file cannot be replaced
    while a browser has it open. On Windows the update tells you and waits.
-2. Double-click `update.cmd` (or run `update.ps1`; on macOS/Linux
-   `sh update.sh`).
+2. Double-click `update.cmd` (or run `update.ps1`; on a Mac run
+   `sh update.sh` in Terminal in the project folder).
 
 The update looks for a newer version on the Releases page. If there is one,
 it downloads it and unpacks it over the project folder, then installs it,

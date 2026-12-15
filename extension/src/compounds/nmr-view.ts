@@ -87,7 +87,7 @@ export function buildNmrView(deps: NmrViewDeps): NmrView {
       el("p", {
         class: "small nmr-hint",
         attrs: { id: "nmr-folders-hint" },
-        text: "A folder that holds Bruker datasets, as an absolute path (paste it from the Explorer address bar). It is checked each time this library opens. Only titles and acquisition parameters are read, never the spectra data.",
+        text: "A folder that holds Bruker datasets, as an absolute path (on Windows, paste it from the Explorer address bar; on a Mac, select the folder in the Finder and press Option-Command-C). It is checked each time this library opens. Only titles and acquisition parameters are read, never the spectra data.",
       }),
       foldersError,
       saveStatus,

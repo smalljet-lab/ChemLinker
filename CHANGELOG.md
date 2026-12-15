@@ -5,6 +5,33 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
+## [Unreleased]
+
+### Added
+
+- **macOS.** ChemLinker runs on a Mac with Apple silicon (M1 or newer) and
+  macOS 14 or newer: `sh install.sh` in Terminal, then the extension in
+  Firefox ESR or Chrome as on Windows. See "Install on a Mac" in the README.
+  Not available on a Mac: names from ChemDraw, the MestReNova add-on and the
+  other functions that control ChemDraw or Word directly.
+- **ChemResolver on a Mac.** "Capture reaction" can be installed on a Mac
+  too. It uses the same versions as on Windows, except torch (the Mac build)
+  and Pillow (10.4.0, the oldest that exists for a Mac). On an Intel Mac or
+  macOS older than 14 the installer says so and leaves it out.
+- The automatic tests run on macOS as well as Windows, and a second workflow
+  installs ChemLinker with ChemResolver on a Mac with `install.sh` and reads
+  test pictures with it.
+
+### Fixed
+
+- NMR folders on a Mac or Linux (paths like `/Volumes/NMR`) were refused as
+  "not an absolute folder path".
+- On macOS and Linux, `install.sh` builds the Python environment on uv's own
+  Python in the project folder, as on Windows, never on a Python that
+  Homebrew or the system updates (an update of that Python would have broken
+  the installation). On an Intel Mac, or a Terminal running under Rosetta, it
+  stops at once and says why.
+
 ## [0.17.0] - 2026-12-15
 
 ### Changed

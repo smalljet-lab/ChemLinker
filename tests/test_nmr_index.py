@@ -778,3 +778,18 @@ def test_a_folder_that_never_answers_is_reported_unreachable(db, root, tmp_path,
     assert result.folders_unreachable == 1 and result.error is None
     folders = db.scan_json([str(hang), str(root)])["folders"]
     assert "no answer" in folders[0]["error"] and folders[1]["datasets"] == 1
+
+
+@pytest.mark.parametrize("system, path, accepted", [
+    ("nt", r"N:\data\nmr", True),
+    ("nt", r"\\server\share\nmr", True),
+    ("nt", "/Volumes/NMR", False),          # on Windows a path from "/" depends on the drive
+    ("posix", "/Volumes/NMR", True),        # a Mac
+    ("posix", r"N:\data\nmr", True),
+    ("posix", "relative/nmr", False),
+])
+def test_which_nmr_folders_count_as_absolute(monkeypatch, system, path, accepted):
+    from compound_registry import protocol
+
+    monkeypatch.setattr(protocol.os, "name", system)
+    assert protocol._absolute_folder(path) is accepted

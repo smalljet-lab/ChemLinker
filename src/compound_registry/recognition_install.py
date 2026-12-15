@@ -16,8 +16,9 @@ the command can be interrupted and run again:
    its Python no longer starts (uv builds it on a Python that lives in the
    ChemLinker folder; when that folder is moved, the environment is dead);
 2. install the pinned packages of ``recognition_requirements.txt`` (shipped in
-   this package) with ``uv pip install``: every version is fixed, torch is the
-   CPU build, RxnScribe and MolScribe are source archives of one commit;
+   this package; on a Mac ``recognition_requirements_macos.txt``) with
+   ``uv pip install``: every version is fixed, torch is the CPU build,
+   RxnScribe and MolScribe are source archives of one commit;
 3. get the model files: downloaded with the standard library, or copied from
    ``--models-from DIR``; each is checked against its SHA-256 before it gets
    its final name (a partial download never looks like a model);
@@ -48,6 +49,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform as _platform
 import shutil
 import subprocess
 import sys
@@ -61,8 +63,9 @@ from typing import Any, BinaryIO, Callable
 from . import __version__, recognition
 from .errors import RegistryError
 
-__all__ = ["ModelFile", "MODEL_FILES", "PYTHON_VERSION", "PIP_OPTIONS", "OWNER_TAG", "Tools",
-           "install", "uninstall", "requirements_path", "overrides_path", "find_uv",
+__all__ = ["ModelFile", "MODEL_FILES", "PYTHON_VERSION", "PIP_OPTIONS", "MACOS_PIP_OPTIONS",
+           "MACOS_MINIMUM", "OWNER_TAG", "Tools", "install", "uninstall", "requirements_path",
+           "overrides_path", "pip_options", "unsupported_reason", "find_uv",
            "requirements_fingerprint", "record_is_current"]
 
 #: The Python of the recognition environment (the versions are pinned for it).
@@ -72,6 +75,10 @@ PYTHON_VERSION = "3.12"
 #: that has the pinned version.
 PIP_OPTIONS = ("--extra-index-url", "https://download.pytorch.org/whl/cpu",
                "--index-strategy", "unsafe-best-match")
+#: The same on a Mac: everything comes from PyPI (torch for a Mac is one build).
+MACOS_PIP_OPTIONS: tuple[str, ...] = ()
+#: The oldest macOS the pinned torch exists for (on Apple silicon only).
+MACOS_MINIMUM = (14, 0)
 #: Sent with the downloads: a generic name, nothing about the user or the PC.
 USER_AGENT = "ChemLinker-installer"
 _CHUNK = 1024 * 1024
@@ -118,12 +125,57 @@ MODEL_FILES: tuple[ModelFile, ...] = (
 )
 
 
-def requirements_path() -> Path:
-    return Path(__file__).with_name("recognition_requirements.txt")
+def _is_mac(platform: str | None) -> bool:
+    return (platform or sys.platform) == "darwin"
 
 
-def overrides_path() -> Path:
-    return Path(__file__).with_name("recognition_overrides.txt")
+def requirements_path(platform: str | None = None) -> Path:
+    """The pinned packages for ``platform`` (default: this computer's)."""
+    name = ("recognition_requirements_macos.txt" if _is_mac(platform)
+            else "recognition_requirements.txt")
+    return Path(__file__).with_name(name)
+
+
+def overrides_path(platform: str | None = None) -> Path:
+    name = ("recognition_overrides_macos.txt" if _is_mac(platform)
+            else "recognition_overrides.txt")
+    return Path(__file__).with_name(name)
+
+
+def pip_options(platform: str | None = None) -> tuple[str, ...]:
+    return MACOS_PIP_OPTIONS if _is_mac(platform) else PIP_OPTIONS
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    parts = []
+    for part in str(text).split("."):
+        if not part.isdigit():
+            break
+        parts.append(int(part))
+    return tuple(parts)
+
+
+def unsupported_reason(platform: str | None = None, machine: str | None = None,
+                       mac_version: str | None = None) -> str | None:
+    """Why the recognition cannot be installed on this computer, or ``None``.
+    Only a Mac has limits: torch exists there for Apple silicon on macOS 14
+    or newer only. ``machine`` and ``mac_version`` default to this computer's."""
+    if not _is_mac(platform):
+        return None
+    machine = _platform.machine() if machine is None else machine
+    mac_version = _platform.mac_ver()[0] if mac_version is None else mac_version
+    name = recognition.RECOGNISER_NAME
+    if machine != "arm64":
+        return (f"{name} needs a Mac with Apple silicon (M1 or newer): torch, the program it "
+                f"is built on, does not exist for this Mac's processor ({machine or 'unknown'}). "
+                "ChemLinker itself works without it.")
+    version = _version_tuple(mac_version)
+    if version and version < MACOS_MINIMUM:
+        return (f"{name} needs macOS {MACOS_MINIMUM[0]} (Sonoma) or newer; this Mac has "
+                f"macOS {mac_version}. Update macOS (System Settings, General, Software "
+                "Update), then run 'compound-registry install-recognition'. ChemLinker itself "
+                "works without it.")
+    return None
 
 
 def requirements_fingerprint() -> str:
@@ -170,6 +222,10 @@ def _uv_environment() -> dict[str, str]:
     for variable, folder in (("UV_PYTHON_INSTALL_DIR", ".python"), ("UV_CACHE_DIR", ".uv-cache")):
         if not env.get(variable, "").strip() and (root / folder).is_dir():
             env[variable] = str(root / folder)
+    # Like install.sh: uv's own Python, never one that Homebrew or the system
+    # updates under the environment's feet.
+    if (root / ".python").is_dir() and not env.get("UV_PYTHON_PREFERENCE", "").strip():
+        env["UV_PYTHON_PREFERENCE"] = "only-managed"
     # uv must not take the registry's own environment for the one to change.
     env.pop("VIRTUAL_ENV", None)
     return env
@@ -203,6 +259,10 @@ class Tools:
     open_url: Callable[[str], Any] = _open_url
     #: One line of progress for the user.
     say: Callable[[str], None] = print
+    #: ``sys.platform`` of the computer: decides which pinned packages are installed.
+    platform: str = sys.platform
+    #: ``() -> why the recognition cannot be installed here, or None``
+    support_problem: Callable[[], str | None] = unsupported_reason
 
 
 # --------------------------------------------------------------------------- model files
@@ -420,7 +480,11 @@ def install(home: Path | None = None, *, models_from: Path | None = None,
         models_from = Path(models_from)
         if not models_from.is_dir():
             raise _fail(f"--models-from: {models_from} is not a folder.")
-    for needed in (requirements_path(), overrides_path(), recognition.worker_script()):
+    problem = tools.support_problem()
+    if problem:
+        raise _fail(problem)
+    for needed in (requirements_path(tools.platform), overrides_path(tools.platform),
+                   recognition.worker_script()):
         if not needed.is_file():
             raise _fail(f"{needed} is missing from this installation of ChemLinker. Run the "
                         "ChemLinker installer again.")
@@ -468,8 +532,9 @@ def install(home: Path | None = None, *, models_from: Path | None = None,
     say("")
     say("[2/4] The recognition programs (torch, RxnScribe, MolScribe, EasyOCR: about 1.2 GB)")
     code = tools.run([uv, "pip", "install", "--python", str(python),
-                      "-r", str(requirements_path()), "--overrides", str(overrides_path()),
-                      *PIP_OPTIONS])
+                      "-r", str(requirements_path(tools.platform)),
+                      "--overrides", str(overrides_path(tools.platform)),
+                      *pip_options(tools.platform)])
     if code != 0:
         raise _fail(f"The recognition programs could not be installed (uv pip install ended "
                     f"with code {code}); see its message above. Run the command again: what "

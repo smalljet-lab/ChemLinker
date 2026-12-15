@@ -585,6 +585,7 @@ def test_status_invalid_manifest(target, content, fragment, env_home):
     assert any(fragment in p for p in s["problems"])
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows paths")
 def test_status_relative_launcher_on_windows_is_relative_to_the_manifest(tmp_path, registry,
                                                                          env_home):
     # manifest folder next to Scripts

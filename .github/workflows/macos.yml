@@ -1,0 +1,57 @@
+# Installs ChemLinker on a Mac the way a user does (sh install.sh), with
+# ChemResolver, then checks that a browser could start the registry program and
+# that ChemResolver reads pictures. About 3 GB are downloaded, so it runs only
+# when the Mac installation or ChemResolver changes, or when started by hand.
+name: macOS install
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-support]
+  pull_request:
+    paths:
+      - install.sh
+      - update.sh
+      - uv.lock
+      - pyproject.toml
+      - "src/compound_registry/recognition*"
+      - src/compound_registry/install_host.py
+      - src/compound_registry/setup_wizard.py
+      - scripts/ci-host-ping.py
+      - .github/workflows/macos.yml
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install with ChemResolver (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      COMPOUND_REGISTRY_NO_CHEMDRAW: "1"
+    steps:
+      - uses: actions/checkout@v4
+      # install.sh offers to install uv only when it can ask; here uv is put in place first.
+      - uses: astral-sh/setup-uv@v6
+      - name: sh install.sh (as a user, with ChemResolver)
+        run: >
+          sh install.sh --yes --home "$RUNNER_TEMP/registry" --create-registry
+          --id-prefix ABC --browser both --recognition yes --skip-extension
+      - name: The environment runs on uv's own Python in the project folder
+        run: |
+          cat .venv/pyvenv.cfg
+          grep -q "^home = $PWD/.python/" .venv/pyvenv.cfg
+      - name: Chrome and Firefox can start the registry program
+        run: |
+          .venv/bin/python scripts/ci-host-ping.py chrome
+          .venv/bin/python scripts/ci-host-ping.py firefox
+      - name: ChemResolver reads pictures
+        env:
+          COMPOUND_REGISTRY_LIVE_RECOGNITION: "1"
+        run: |
+          uv pip install --python .venv/bin/python pytest==9.2.0
+          .venv/bin/python -m pytest -o addopts="" -q -p no:cacheprovider tests/test_recognition_live.py --junitxml=live-results.xml
+      - name: Show the failed tests as annotations
+        if: failure()
+        run: test -f live-results.xml && .venv/bin/python scripts/ci-annotate-failures.py live-results.xml

@@ -149,6 +149,12 @@ def _recognition_install(say: Callable[[str], None]) -> dict[str, Any]:
     return recognition_install.install(tools=recognition_install.Tools(say=say))
 
 
+def _recognition_unsupported() -> str | None:
+    from . import recognition_install
+
+    return recognition_install.unsupported_reason()
+
+
 def _upgrade_registry(home: str) -> dict[str, Any]:
     from .service import upgrade_registry
 
@@ -196,6 +202,9 @@ class Environment:
     #: and ``(say) -> result`` (downloads about 2.8 GB when it is not there).
     recognition_status: Callable[[], dict[str, Any]] = _recognition_status
     recognition_install: Callable[[Callable[[str], None]], dict[str, Any]] = _recognition_install
+    #: ``() -> why ChemResolver cannot run on this computer, or None`` (an
+    #: Intel Mac, or macOS older than 14).
+    recognition_unsupported: Callable[[], "str | None"] = _recognition_unsupported
     #: ``url -> bytes`` for the ready-made extension packages (GitHub).
     fetch: Callable[[str], bytes] = _fetch
 
@@ -869,6 +878,15 @@ def _choose_recognition(options: Options, env: Environment, plan: _Plan) -> dict
     # Begun but incomplete, or made for an older version: worth repairing.
     present = installed or _recognition_started(status)
     if options.recognition == "no":
+        return status
+    try:
+        unsupported = env.recognition_unsupported()
+    except Exception:  # noqa: BLE001 - then the installation itself says what is wrong
+        unsupported = None
+    if unsupported:
+        if options.recognition == "yes" or options.asks:
+            say("")
+            say(f"{RECOGNISER_NAME} is left out: {unsupported}")
         return status
     if options.recognition == "yes":
         plan.recognition = True

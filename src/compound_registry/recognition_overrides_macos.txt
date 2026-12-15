@@ -1,0 +1,7 @@
+# See recognition_requirements_macos.txt. RxnScribe's own requirement "MolScribe
+# from git, branch main" is replaced by the source archive of the tested commit,
+# its "Pillow==9.5.0" by the version that exists for Python 3.12 on a Mac, and
+# OpenNMT-py's pyonmttok is left out (a marker that is never true).
+molscribe @ https://github.com/thomas0809/MolScribe/archive/7296a30413eb55436702011efdff78131f66d162.zip
+pillow==10.4.0
+pyonmttok ; sys_platform == "never"

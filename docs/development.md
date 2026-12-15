@@ -66,7 +66,7 @@ Capture reaction (reading a reaction scheme from a picture):
 | `recognition.py` | The host side of the four `CAPTURE_OPS`: where the optional part is installed, the worker process (start, time-outs, one restart, idle stop), turning the worker's raw answer into the protocol result with the registry's RDKit (canonical SMILES, warnings), and `reaction_to_chemdraw`. Needs no registry. Its docstring holds the SMILES-or-molfile measurement. |
 | `depiction.py` | The molfile of each recognised molecule (card, structure editor, ChemDraw): the atoms where the picture has them (MolScribe's coordinates with their squeeze undone, evened out like "Clean Up Structure"), a computed layout only when the drawing cannot be used, wedges worked out from the structure and checked by reading the molfile back. Its docstring holds the rules. |
 | `recognition_worker.py` | The worker: ONE standalone file that runs under the Python of the recognition environment, never under the registry's. Loads RxnScribe, MolScribe and EasyOCR once and answers JSON lines. Must not import `compound_registry`. |
-| `recognition_install.py`, `recognition_requirements.txt`, `recognition_overrides.txt` | `compound-registry install-recognition`: creates the environment with uv from the pinned requirements and gets the model files (SHA-256 checked). Everything that touches the machine is in its `Tools`, which tests replace. |
+| `recognition_install.py`, `recognition_requirements.txt`, `recognition_overrides.txt` (and their `_macos` twins) | `compound-registry install-recognition`: creates the environment with uv from the pinned requirements of the platform and gets the model files (SHA-256 checked). Everything that touches the machine is in its `Tools`, which tests replace. |
 | `cdxml.py` (`render_reaction`) | Draws reaction steps given as molfiles with the building blocks of the route writer. |
 
 ### The extension, `extension/`
@@ -280,6 +280,19 @@ Rules for this part:
   are source archives of one commit each, so git is not needed;
   `recognition_overrides.txt` replaces RxnScribe's own "MolScribe from git,
   branch main".
+- A Mac takes `recognition_requirements_macos.txt` and
+  `recognition_overrides_macos.txt` instead (`requirements_path(platform)`).
+  They hold the same versions except torch and torchvision (the PyPI builds,
+  no "+cpu"), Pillow 10.4.0 (RxnScribe's 9.5.0 has no Python 3.12 build for a
+  Mac), uvloop (comes with uvicorn on macOS) and no pyonmttok; the header of
+  the file says why, and a test checks that nothing else differs. Keep the two
+  files in step. To check from Windows that the Mac pins resolve to ready-made
+  builds: `MACOSX_DEPLOYMENT_TARGET=14.0 uv pip compile
+  recognition_requirements_macos.txt --overrides recognition_overrides_macos.txt
+  --python-platform aarch64-apple-darwin --python-version 3.12 --only-binary
+  :all: --no-binary rxnscribe --no-binary molscribe`. The Windows file is not
+  touched for a Mac change: its fingerprint decides whether an installed
+  ChemResolver is up to date.
 - The tests never start ChemDraw: `reaction_to_chemdraw` obeys
   `COMPOUND_REGISTRY_NO_OPEN` like `route`.
 - The molfile and the SMILES of a molecule are one structure, stereo
@@ -382,10 +395,18 @@ Program and extension carry one version number. `__version__` in
 What the workflows do:
 
 - `.github/workflows/ci.yml` runs on every push to `main` and on every pull
-  request. It runs the Python tests on Windows (Linux and macOS are switched off for now, see the comment in the file)
-  (`uv sync --locked`, `uv run pytest`). On Linux with Node.js 22 it runs
+  request. It runs the Python tests on Windows and macOS (`uv sync --locked`,
+  `uv run pytest`); the failed tests are also shown as annotations on the run
+  (`scripts/ci-annotate-failures.py`). On Linux with Node.js 22 it runs
   `npm ci`, `npm run typecheck`, `npm test`, `npm run package` and
   `npm run package:chrome`.
+- `.github/workflows/macos.yml` installs ChemLinker on a Mac as a user does
+  (`sh install.sh --yes ... --recognition yes`), checks that the environment
+  runs on uv's own Python, starts the registry program the way Chrome and
+  Firefox do (`scripts/ci-host-ping.py`) and runs
+  `tests/test_recognition_live.py` against the installed ChemResolver. It
+  downloads about 3 GB, so it runs only for pull requests that change the
+  installer or ChemResolver, or when started by hand (**Run workflow**).
 - `.github/workflows/release.yml` runs when a tag `v*` is pushed. It stops if
   the tag is not `v` plus the version in `extension/package.json` and
   `__init__.py`. Then it runs `npm ci` and `npm test`, builds both packages
