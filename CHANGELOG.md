@@ -5,7 +5,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
-## [0.17.0] - unreleased
+## [0.17.0] - 2026-12-15
 
 ### Changed
 

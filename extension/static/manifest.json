@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ChemLinker",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "description": "Looks up and issues permanent compound IDs from the local compound registry while you work in the Sciformation ELN.",
   "browser_specific_settings": {
     "gecko": {
