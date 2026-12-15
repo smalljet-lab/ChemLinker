@@ -59,7 +59,7 @@ def test_scripts_are_plain_ascii(name):
 def test_the_installer_documents_every_setup_option(name):
     text = text_of(name)
     options = setup_options()
-    assert "--home" in options and "--dry-run" in options and len(options) == 13
+    assert "--home" in options and "--dry-run" in options and len(options) == 14
     for option in options:
         assert re.search(rf"^\s*#?\s*{re.escape(option)}\b", text, re.MULTILINE), option
 
@@ -255,6 +255,46 @@ def test_the_updater_finds_its_own_options_behind_such_a_folder(tmp_path):
 
 # --------------------------------------------------------------------------- the updater, run
 
+#: A stand-in for the installed ``compound-registry`` command of a Windows
+#: installation: it reports how it was called and exits with $FAKE_CLI_CODE.
+_FAKE_CLI_SOURCE = """
+public static class FakeCli {
+    public static int Main(string[] args) {
+        foreach (string a in args) System.Console.WriteLine("cli got [" + a + "]");
+        string code = System.Environment.GetEnvironmentVariable("FAKE_CLI_CODE");
+        return string.IsNullOrEmpty(code) ? 0 : int.Parse(code);
+    }
+}
+"""
+
+
+@pytest.fixture(scope="session")
+def fake_cli_exe(tmp_path_factory) -> Path:
+    exe = tmp_path_factory.mktemp("fake-cli") / "compound-registry.exe"
+    source = exe.with_suffix(".cs")
+    source.write_text(_FAKE_CLI_SOURCE, encoding="ascii")
+    code, out = run([POWERSHELL, "-NoProfile", "-Command",
+                     f"Add-Type -OutputType ConsoleApplication -OutputAssembly '{exe}' "
+                     f"-TypeDefinition (Get-Content -Raw '{source}')"], exe.parent)
+    assert code == 0 and exe.is_file(), out
+    return exe
+
+
+def install_fake_cli(folder: Path, kind: str, exe: Path | None) -> None:
+    """Make ``folder`` look installed: a ``compound-registry`` in .venv."""
+    if kind == "sh":
+        cli = folder / ".venv" / "bin" / "compound-registry"
+        cli.parent.mkdir(parents=True)
+        cli.write_text('#!/bin/sh\nfor a in "$@"; do echo "cli got [$a]"; done\n'
+                       'exit "${FAKE_CLI_CODE:-0}"\n', encoding="ascii", newline="\n")
+        cli.chmod(0o755)
+    else:
+        assert exe is not None
+        cli = folder / ".venv" / "Scripts" / "compound-registry.exe"
+        cli.parent.mkdir(parents=True)
+        shutil.copy(exe, cli)
+
+
 def updater_copy(tmp_path: Path, kind: str) -> Path:
     """A folder with the update script and an installer that only reports
     how it was called."""
@@ -274,11 +314,14 @@ def updater_copy(tmp_path: Path, kind: str) -> Path:
     return folder
 
 
-def run_updater(folder: Path, kind: str, *args: str):
+def run_updater(folder: Path, kind: str, *args: str, env: dict[str, str] | None = None):
+    import os
+
+    environment = {**os.environ, **(env or {})}
     if kind == "sh":
-        return run([SH, folder / "update.sh", *args], folder)
+        return run([SH, folder / "update.sh", *args], folder, env=environment)
     return run([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                folder / "update.ps1", *args], folder)
+                folder / "update.ps1", *args], folder, env=environment)
 
 
 KINDS = [pytest.param("sh", marks=pytest.mark.skipif(SH is None, reason="no sh")),
@@ -286,14 +329,43 @@ KINDS = [pytest.param("sh", marks=pytest.mark.skipif(SH is None, reason="no sh")
                                                       reason="no Windows PowerShell"))]
 
 
+@pytest.fixture
+def cli_exe(request, kind):
+    return request.getfixturevalue("fake_cli_exe") if kind == "ps1" else None
+
+
 @pytest.mark.parametrize("kind", KINDS)
-def test_update_outside_a_git_checkout(tmp_path, kind):
+def test_update_outside_a_git_checkout_downloads_the_newest_release(tmp_path, kind, cli_exe):
     folder = updater_copy(tmp_path, kind)
+    install_fake_cli(folder, kind, cli_exe)
     code, out = run_updater(folder, kind, "--mnova", "no")
     assert "installed program version 1.2.3" in out
-    assert "not a git checkout" in out and "unpack it over this folder" in out
+    assert "Looking for a new version on GitHub" in out
+    assert re.findall(r"cli got \[(.*?)\]", out) == ["update-program"]
     assert re.findall(r"installer got \[(.*?)\]", out) == ["--upgrade", "--mnova", "no"]
     assert code == 7 and "The update did not finish (exit code 7)" in out
+
+    code, out = run_updater(folder, kind, "--dry-run")
+    assert re.findall(r"cli got \[(.*?)\]", out) == ["update-program", "--dry-run"]
+    assert re.findall(r"installer got \[(.*?)\]", out) == ["--upgrade", "--dry-run"]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_update_outside_a_git_checkout_stops_when_the_download_fails(tmp_path, kind, cli_exe):
+    folder = updater_copy(tmp_path, kind)
+    install_fake_cli(folder, kind, cli_exe)
+    code, out = run_updater(folder, kind, env={"FAKE_CLI_CODE": "1"})
+    assert code == 1 and "The new version could not be fetched" in out
+    assert "installer got" not in out
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_update_of_a_folder_that_was_never_installed(tmp_path, kind):
+    folder = updater_copy(tmp_path, kind)
+    code, out = run_updater(folder, kind)
+    assert code == 1 and "ChemLinker is not installed in this folder yet" in out
+    assert ("install.cmd" if kind == "ps1" else "install.sh") in out
+    assert "installer got" not in out
 
 
 @pytest.mark.parametrize("kind", KINDS)

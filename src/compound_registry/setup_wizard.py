@@ -10,12 +10,15 @@ this order and each with a default that Enter accepts:
    format is chosen, once and for all). The browsers are never moved to
    another registry without a confirmation;
 2. the browser(s): Firefox, Chrome or both;
-3. the address of the ELN the extension is built for;
+3. the address of the ELN the extension works on;
 4. the MestReNova add-on (only where MestReNova was found).
 
 Then it acts: creates the registry when that was confirmed, registers the
 host (:func:`compound_registry.install_host.install`), saves the ELN address
-and builds the extension packages with npm, installs or refreshes the
+and puts the extension in place - the ready-made packages of the program's
+release, downloaded from GitHub when they are not there yet and set to the
+ELN address (:mod:`compound_registry.release`; no Node.js needed; a
+developer can build them with npm instead, ``--build-extension``), installs or refreshes the
 MestReNova add-on, checks the stored structures when the chemistry version
 changed (:func:`compound_registry.service.upgrade_registry`) and ends with
 one list of what is left to do by hand.
@@ -26,8 +29,8 @@ another one unless the options say so); ``--upgrade`` asks nothing and keeps
 everything as it was installed; ``--dry-run`` only prints what would be done.
 
 Everything that touches the machine is in :class:`Environment`, so tests
-replace the questions, the output, the browser registration target, npm and
-MestReNova.
+replace the questions, the output, the browser registration target, the
+downloads, npm and MestReNova.
 """
 
 from __future__ import annotations
@@ -51,10 +54,11 @@ __all__ = [
     "DEFAULT_ELN_ORIGIN", "LOCAL_CONFIG_FILE", "BROWSER_CHOICES", "Options", "Environment",
     "parse_eln_origin", "read_saved_eln_origin", "normalise_folder", "id_format_for_prefix",
     "find_project_root", "real_environment", "registry_summary", "node_version_ok",
-    "extension_paths", "next_steps", "run_setup",
+    "extension_version", "extension_paths", "next_steps", "run_setup",
 ]
 
-#: The ELN address the extension is built for unless another one is chosen.
+#: The ELN address the extension works on unless another one is chosen (the
+#: ready-made packages of a release are built for it).
 #: The same value as DEFAULT_ELN_ORIGIN in extension/scripts/eln-origin.mjs.
 DEFAULT_ELN_ORIGIN = "https://sciformation.chemie.unibas.ch"
 #: The file in ``extension/`` the chosen ELN address is saved in (the build reads it).
@@ -63,9 +67,8 @@ BROWSER_CHOICES = {"firefox": ("firefox",), "chrome": ("chrome",), "both": ("fir
 _LABELS = {"firefox": "Firefox", "chrome": "Chrome"}
 #: What ``engines.node`` of extension/package.json asks for: ^20.19.0 || >=22.12.0.
 _NODE_NEEDS = "20.19 or newer (of the 20 series), or 22.12 or newer"
-_UPDATE_HINT = ("To update later: get the new version of the project folder, then run "
-                "update.ps1 (Windows: double-click update.cmd) or 'sh update.sh' "
-                "(macOS/Linux).")
+_UPDATE_HINT = ("To update later: double-click update.cmd (Windows) or run 'sh update.sh' "
+                "(macOS/Linux). It downloads the new version itself.")
 #: The name and size of the optional recognition part. The installer asks
 #: before it downloads it, and never downloads it in a run that asks nothing
 #: (unless ``--recognition yes`` says so).
@@ -95,6 +98,7 @@ class Options:
     mnova: str | None = None            # yes | no
     recognition: str | None = None      # yes | no
     skip_extension: bool = False
+    build_extension: bool = False
     force: bool = False
     yes: bool = False
     upgrade: bool = False
@@ -125,6 +129,12 @@ def _mnova_install() -> dict[str, Any]:
     from . import mnova
 
     return mnova.install()
+
+
+def _fetch(url: str) -> bytes:
+    from . import release
+
+    return release.http_get(url)
 
 
 def _recognition_status() -> dict[str, Any]:
@@ -186,17 +196,19 @@ class Environment:
     #: and ``(say) -> result`` (downloads about 2.8 GB when it is not there).
     recognition_status: Callable[[], dict[str, Any]] = _recognition_status
     recognition_install: Callable[[Callable[[str], None]], dict[str, Any]] = _recognition_install
+    #: ``url -> bytes`` for the ready-made extension packages (GitHub).
+    fetch: Callable[[str], bytes] = _fetch
 
 
 def real_environment(ask: Callable[[str], str], say: Callable[[str], None],
                      can_ask: bool) -> Environment:
-    """The environment of this machine: the real browser registration, npm,
-    MestReNova and project folder."""
+    """The environment of this machine: the real browser registration,
+    downloads, npm, MestReNova and project folder."""
     return Environment(
         ask=ask, say=say, can_ask=can_ask, target=None, project_root=find_project_root(),
         which=shutil.which, run=_run_command, mnova_status=_mnova_status,
         mnova_install=_mnova_install, upgrade_registry=_upgrade_registry,
-        create_registry=_create_registry, install=install_host.install)
+        create_registry=_create_registry, install=install_host.install, fetch=_fetch)
 
 
 # --------------------------------------------------------------------------- small pure parts
@@ -345,16 +357,22 @@ def node_version_ok(text: str) -> bool:
     return (major == 20 and minor >= 19) or (major == 22 and minor >= 12) or major > 22
 
 
-def extension_paths(root: Path) -> dict[str, Path]:
-    """Where the build puts the extension: ``firefox_package`` (the .xpi),
-    ``firefox_folder`` (unpacked, for a temporary add-on), ``chrome_folder``
-    (for 'Load unpacked') and ``chrome_package`` (the .zip)."""
-    ext = root / "extension"
-    version = __version__
+def extension_version(root: Path) -> str:
+    """The version of the extension in ``root`` (extension/package.json; the
+    program's own version when that cannot be read)."""
     try:
-        version = str(json.loads((ext / "package.json").read_text(encoding="utf-8"))["version"])
+        return str(json.loads((root / "extension" / "package.json")
+                              .read_text(encoding="utf-8"))["version"])
     except (OSError, ValueError, KeyError, TypeError):
-        pass
+        return __version__
+
+
+def extension_paths(root: Path) -> dict[str, Path]:
+    """Where the extension goes (the same places as a build): ``firefox_package``
+    (the .xpi), ``firefox_folder`` (unpacked, for a temporary add-on),
+    ``chrome_folder`` (for 'Load unpacked') and ``chrome_package`` (the .zip)."""
+    ext = root / "extension"
+    version = extension_version(root)
     return {
         "firefox_package": ext / "artifacts" / f"chemlinker-{version}-firefox.xpi",
         "firefox_folder": ext / "dist",
@@ -368,10 +386,10 @@ def next_steps(browsers: Sequence[str], *, root: Path | None, build_note: str | 
                upgrade: bool = False, download: bool = False) -> list[str]:
     """The one list of what is left to do by hand after the host is
     registered, for ``browsers``. ``build_note`` says why the extension
-    packages were not built; ``build_commands`` adds the commands that build
-    them (for ``install-host``, which does not build); with neither, they are
-    there. ``download`` (with ``build_note``): the ready-made packages of the
-    Releases page fit this installation, so the browser steps say how to use
+    is not in place; ``build_commands`` says that the installer puts it in
+    place (for ``install-host``, which does not); with neither, it is there.
+    ``download`` (with ``build_note``): the user gets the ready-made packages
+    of the Releases page by hand, so the browser steps say how to use
     them. ``mnova``: the add-on was installed or refreshed; ``upgrade``: an
     installation was brought up to date."""
     paths = extension_paths(root) if root is not None else None
@@ -397,18 +415,13 @@ def next_steps(browsers: Sequence[str], *, root: Path | None, build_note: str | 
         lines.append(f"     {text}")
 
     if build_note:
-        step("Build the extension - it was NOT built:")
+        step("Get the extension - it is NOT in place yet:")
         for line in build_note.splitlines():
             more(line)
     elif build_commands:
-        step("Build the extension (needs Node.js). The installer (install.ps1 / install.sh) "
-             "does it;")
-        more(f"by hand, in {root / 'extension' if root is not None else 'the extension folder'}:")
-        more("  npm ci")
-        if "firefox" in browsers:
-            more("  npm run package")
-        if "chrome" in browsers:
-            more("  npm run package:chrome")
+        step("Put the extension in place: run the installer (Windows: double-click "
+             "install.cmd;")
+        more("macOS/Linux: sh install.sh). It downloads the ready-made packages of this version.")
     if "firefox" in browsers:
         package = place("firefox_package",
                         "extension/artifacts/chemlinker-<version>-firefox.xpi")
@@ -417,7 +430,7 @@ def next_steps(browsers: Sequence[str], *, root: Path | None, build_note: str | 
         step(f"Firefox{after}: {'install the new' if upgrade else 'install the'} extension file")
         if missing and download:
             more(f"{package_name('firefox_package', 'firefox.xpi')} that you downloaded"
-                 + (", or, after a build," if paths is not None else ""))
+                 + (", or" if paths is not None else ""))
         if paths is not None or not (missing and download):
             more(package)
         more("- Firefox ESR, Developer Edition and Nightly install it for good: set")
@@ -758,7 +771,7 @@ def _choose_browsers(options: Options, env: Environment, now: dict[str, Any],
 
 
 def _choose_eln(options: Options, env: Environment, plan: _Plan) -> None:
-    """Question 3: the ELN address the extension is built for."""
+    """Question 3: the ELN address the extension works on."""
     say = env.say
     root = env.project_root
     saved, problem = read_saved_eln_origin(root)
@@ -771,7 +784,7 @@ def _choose_eln(options: Options, env: Environment, plan: _Plan) -> None:
     elif problem and not options.asks:
         raise _needs_answer(
             f"The saved ELN address is not usable ({problem}), and this run asks nothing, so "
-            "the extension would be built for another ELN than before. Pass --eln-origin URL "
+            "the extension would be set up for another ELN than before. Pass --eln-origin URL "
             f"with the address of your ELN (the default is {DEFAULT_ELN_ORIGIN}).")
     elif options.asks:
         say("")
@@ -892,18 +905,6 @@ def _tail(output: str, lines: int = 15) -> list[str]:
     return [line.rstrip() for line in output.strip().splitlines()[-lines:]]
 
 
-def _nodejs_ways_out(origin: str) -> str:
-    text = ("- Install Node.js (the LTS version, https://nodejs.org), then run the installer "
-            "again.")
-    if origin == DEFAULT_ELN_ORIGIN:
-        text += (f"\n- Or download the ready-made extension packages of version {__version__} "
-                 f"from\n  {_RELEASES} (they are built for {DEFAULT_ELN_ORIGIN}).")
-    else:
-        text += ("\n  (The ready-made packages of the project cannot be used: they are built "
-                 f"for\n  {DEFAULT_ELN_ORIGIN}, not for {origin}.)")
-    return text
-
-
 def _npm_commands(browsers: Sequence[str], origin: str) -> list[list[str]]:
     scripts = {"firefox": "package", "chrome": "package:chrome"}
     return [["run", scripts[b], "--", "--force", "--eln-origin", origin] for b in browsers]
@@ -919,38 +920,96 @@ def _needs_npm_ci(ext: Path) -> bool:
         return True
 
 
+def _get_extension(env: Environment, plan: _Plan, dry_run: bool,
+                   build: bool) -> tuple[str | None, bool]:
+    """Put the extension for the chosen browsers in place: the ready-made
+    packages of this version (downloaded when they are not there yet), or,
+    with ``build`` (``--build-extension``, for developers), a build with npm.
+    When the packages cannot be had and Node.js is there, it is built
+    instead. Returns ``(note, failed)`` like :func:`_build_extension`."""
+    from . import release
+
+    say = env.say
+    root, origin = env.project_root, plan.eln_origin
+    assert root is not None and origin is not None
+    if build:
+        return _build_extension(env, plan, dry_run)
+    version = extension_version(root)
+    paths = extension_paths(root)
+    if dry_run:
+        store = root / release.STORE
+        for browser in plan.browsers:
+            name = release.package_name(version, browser)
+            if (store / name).is_file():
+                say(f"Would use {store / name} (downloaded before)")
+            else:
+                say(f"Would download {release.package_url(version, browser)}")
+        if origin != DEFAULT_ELN_ORIGIN:
+            say(f"Would set the ELN address {origin} in the extension")
+        _say_written(say, paths, plan.browsers)
+        return None, False
+    try:
+        release.install_packages(root, version, plan.browsers, origin, paths,
+                                 fetch=env.fetch, say=say)
+    except release.DownloadError as exc:
+        if env.which("node") and env.which("npm"):
+            say(f"  The ready-made extension could not be had ({exc.message}) - building it "
+                "with Node.js instead.")
+            return _build_extension(env, plan, dry_run)
+        if exc.missing:
+            return (f"There is no ready-made extension of version {version} on {_RELEASES}\n"
+                    "(this program is not the version of a release).\n"
+                    "- Install the newest release (update.cmd / update.sh does that), or build "
+                    "the\n  extension yourself (docs/development.md)."), False
+        return (f"The ready-made extension could not be downloaded: {exc.message}\n"
+                "- Connect to the internet and run the installer (or the update) again."), False
+    except RegistryError as exc:
+        return (f"{exc.message}\n- Run the installer (or the update) again; if this comes "
+                "back, report it."), True
+    return None, False
+
+
+def _say_written(say: Callable[[str], None], paths: dict[str, Path],
+                 browsers: Sequence[str]) -> None:
+    for browser in browsers:
+        keys = (("firefox_folder", "firefox_package") if browser == "firefox"
+                else ("chrome_folder", "chrome_package"))
+        for key in keys:
+            say(f"Would write {paths[key]}")
+
+
 def _build_extension(env: Environment, plan: _Plan, dry_run: bool) -> tuple[str | None, bool]:
-    """Build and package the extension for the chosen browsers. Returns
-    ``(note, failed)``: ``note`` is None when the packages are there, else
-    the text saying why not and what to do; ``failed`` is true when the build
-    was tried and broke (missing Node.js is not a failure)."""
+    """Build and package the extension for the chosen browsers with npm (a
+    developer's way; needs Node.js). Returns ``(note, failed)``: ``note`` is
+    None when the packages are there, else the text saying why not and what
+    to do; ``failed`` is true when the build was tried and broke (missing
+    Node.js is not a failure)."""
     say = env.say
     root, origin = env.project_root, plan.eln_origin
     assert root is not None and origin is not None
     ext = root / "extension"
     commands = _npm_commands(plan.browsers, origin)
     node, npm = env.which("node"), env.which("npm")
+    no_node = ("Building the extension needs Node.js, which was not found.\n"
+               "- Run the installer without --build-extension: it uses the ready-made "
+               "packages.")
     if dry_run:
         if not node or not npm:
             say("Would NOT build the extension: Node.js (node and npm) was not found.")
-            return f"Node.js was not found.\n{_nodejs_ways_out(origin)}", False
+            return no_node, False
         if _needs_npm_ci(ext):
             say(f"Would run in {ext}: npm ci")
         for command in commands:
             say(f"Would run in {ext}: npm {' '.join(command)}")
-        paths = extension_paths(root)
-        for browser in plan.browsers:
-            keys = (("firefox_folder", "firefox_package") if browser == "firefox"
-                    else ("chrome_folder", "chrome_package"))
-            for key in keys:
-                say(f"Would write {paths[key]}")
+        _say_written(say, extension_paths(root), plan.browsers)
         return None, False
     if not node or not npm:
-        return f"Node.js was not found.\n{_nodejs_ways_out(origin)}", False
+        return no_node, False
     code, output = env.run([node, "--version"], ext)
     if code != 0 or not node_version_ok(output):
         return (f"Node.js {output.strip() or '(unknown version)'} is too old: the build needs "
-                f"version {_NODE_NEEDS}.\n{_nodejs_ways_out(origin)}"), False
+                f"version {_NODE_NEEDS}.\n- Install a newer Node.js, or run the installer "
+                "without --build-extension: it uses the ready-made packages."), False
     steps = ([["ci"]] if _needs_npm_ci(ext) else []) + commands
     for command in steps:
         say(f"==> npm {' '.join(command)}   (in {ext}; this can take a minute)")
@@ -994,9 +1053,9 @@ def _show_plan(env: Environment, plan: _Plan, dry_run: bool) -> None:
     if plan.switch_from:
         say(f"    and switch from the registry {plan.switch_from}")
     if plan.build:
-        say(f"  - build the extension for {names}, for the ELN at {plan.eln_origin}")
+        say(f"  - put the extension for {names} in place, for the ELN at {plan.eln_origin}")
     elif plan.save_eln:
-        say(f"  - save the ELN address {plan.eln_origin} for the next build of the extension")
+        say(f"  - save the ELN address {plan.eln_origin} for the extension")
     if plan.mnova:
         say("  - install the MestReNova add-on (or bring it up to date)")
     if plan.recognition:
@@ -1066,7 +1125,7 @@ def run_setup(options: Options, env: Environment) -> int:
         if plan.save_eln and root is not None:
             say(f"Would write {root / 'extension' / LOCAL_CONFIG_FILE}")
         if plan.build:
-            _build_extension(env, plan, dry_run=True)
+            _get_extension(env, plan, dry_run=True, build=options.build_extension)
         if plan.mnova:
             say("Would install the MestReNova add-on into the script folder of MestReNova.")
         if plan.recognition:
@@ -1117,22 +1176,21 @@ def run_setup(options: Options, env: Environment) -> int:
         saved_in = _write_local_config(root, plan.eln_origin)
         say(f"Saved the ELN address {plan.eln_origin} in {saved_in}.")
     if options.skip_extension:
-        say("The extension was not built (--skip-extension).")
+        say("The extension was left as it is (--skip-extension).")
     if root is None:
         build_note = ("This program does not run from its project folder, so the extension "
-                      "cannot be built here.\n- Get the extension packages from "
+                      "cannot be put in place here.\n- Get the extension packages from "
                       f"{_RELEASES}.")
         download = True
     elif options.skip_extension:
         if _extension_missing(root, plan.browsers):
-            build_note = ("--skip-extension was given, and no extension built earlier was "
-                          "found.\n- Run the installer again without --skip-extension.")
+            build_note = ("--skip-extension was given, and no extension put in place earlier "
+                          "was found.\n- Run the installer again without --skip-extension.")
     else:
-        build_note, build_failed = _build_extension(env, plan, dry_run=False)
+        build_note, build_failed = _get_extension(env, plan, dry_run=False,
+                                                  build=options.build_extension)
         if build_note is None:
-            say("The extension was built.")
-        else:
-            download = not build_failed and plan.eln_origin == DEFAULT_ELN_ORIGIN
+            say(f"The extension is in place, for the ELN at {plan.eln_origin}.")
 
     # 4. The MestReNova add-on.
     mnova_done = False

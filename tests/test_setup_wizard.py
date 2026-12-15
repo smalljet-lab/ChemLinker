@@ -2,7 +2,8 @@
 
 Nothing here touches the machine: the questions and the output are scripted,
 the browser registration goes to a target in ``tmp_path`` with a fake Windows
-registry, npm and MestReNova are fakes, and the project folder is a stand-in.
+registry, GitHub (the ready-made extension packages), npm and MestReNova are
+fakes, and the project folder is a stand-in.
 """
 
 from __future__ import annotations
@@ -13,12 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from compound_registry import __version__, cli, install_host, setup_wizard
+from compound_registry import __version__, cli, install_host, release, setup_wizard
 from compound_registry.cli import main
 from compound_registry.errors import RegistryError
 from compound_registry.install_host import (CHROME_REGISTRY_KEY, REGISTRY_KEY, HostTarget,
                                             default_target)
 from compound_registry.service import RegistryService
+from test_release import GitHub
 from compound_registry.setup_wizard import (DEFAULT_ELN_ORIGIN, Environment, Options,
                                             id_format_for_prefix, next_steps, node_version_ok,
                                             normalise_folder, parse_eln_origin,
@@ -160,6 +162,8 @@ def _isolated(monkeypatch, tmp_path):
 
     for name in ("read_default", "write_default", "delete_key"):
         monkeypatch.setattr(install_host.WindowsRegistry, name, forbidden)
+    monkeypatch.setattr(release, "http_get",
+                        lambda url: pytest.fail(f"nothing may be downloaded in tests ({url})"))
     monkeypatch.setenv("COMPOUND_REGISTRY_HOME", str(tmp_path / "env-home"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata-env"))
     for var in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer"):
@@ -185,9 +189,12 @@ class Run:
     """One wizard run with every outside part replaced."""
 
     def __init__(self, target, root, *answers, node=True, npm=None, mnova=None, can_ask=True,
-                 recogniser=None, **env):
+                 recogniser=None, github=None, **env):
         self.script = Script(*answers)
         self.npm = npm or Npm()
+        # The release of the stand-in project's version is there unless a test says otherwise.
+        self.github = github if github is not None else GitHub("9.8.7")
+        env.setdefault("fetch", self.github)
         self.mnova = mnova or Mnova()
         self.recogniser = recogniser or Recogniser()
         env.setdefault("recognition_status", self.recogniser.status)
@@ -211,6 +218,15 @@ class Run:
 
 def pinned(target: HostTarget) -> str:
     return json.loads(target.sidecar_path.read_text(encoding="utf-8"))["home"]
+
+
+def in_place(root: Path, browser: str) -> dict:
+    """The manifest of the extension put in place for ``browser`` (its folder
+    and its package agree)."""
+    paths = setup_wizard.extension_paths(root)
+    folder = json.loads((paths[f"{browser}_folder"] / "manifest.json").read_text(encoding="utf-8"))
+    assert paths[f"{browser}_package"].is_file()
+    return folder
 
 
 # --------------------------------------------------------------------------- pure parts
@@ -354,7 +370,7 @@ def test_next_steps_variants(root):
     assert "install the new extension file" in upgrade
     assert "click the reload arrow" in upgrade
     note = next_steps(("chrome",), root=root, build_note="Node.js was not found.\n- do this")
-    assert note[0] == "  1. Build the extension - it was NOT built:"
+    assert note[0] == "  1. Get the extension - it is NOT in place yet:"
     assert note[1:3] == ["     Node.js was not found.", "     - do this"]
     assert note[3].startswith("  2. Chrome (after step 1): open chrome://extensions")
     assert "downloaded" not in "\n".join(note)
@@ -367,7 +383,7 @@ def test_next_steps_when_the_extension_is_not_there(root):
     text = "\n".join(next_steps(("firefox", "chrome"), root=root, build_note="why",
                                 download=True))
     assert "  2. Firefox (after step 1): install the extension file" in text
-    assert ("     chemlinker-9.8.7-firefox.xpi that you downloaded, or, after a build,\n"
+    assert ("     chemlinker-9.8.7-firefox.xpi that you downloaded, or\n"
             f"     {xpi}") in text
     assert "'Load Temporary Add-on...' and choose\n       the same file" in text
     assert str(root / "extension" / "dist") not in text
@@ -389,8 +405,8 @@ def test_next_steps_when_the_extension_is_not_there(root):
     assert f"chemlinker-{__version__}-chrome.zip: unpack it first" in without_root
     assert "extension/artifacts" not in without_root and "after a build" not in without_root
     commands = "\n".join(next_steps(("firefox",), root=root, build_commands=True))
-    assert "npm ci" in commands and "npm run package" in commands
-    assert "package:chrome" not in commands and str(root / "extension") in commands
+    assert "install.cmd" in commands and "ready-made packages" in commands
+    assert "npm" not in commands and "Node" not in commands
     without_root = "\n".join(next_steps(("firefox", "chrome"), root=None, build_commands=True))
     assert "extension/artifacts/chemlinker-<version>-firefox.xpi" in without_root
     assert "extension/dist/manifest.json" in without_root
@@ -421,19 +437,19 @@ def test_first_installation_with_questions(tmp_path, target, registry, root):
     assert pinned(target) == str(home)
     assert registry.values == {REGISTRY_KEY: str(target.manifest_path),
                                CHROME_REGISTRY_KEY: str(target.chrome_manifest_path)}
-    # the ELN address is saved for the build, and the build ran with it
+    # the ELN address is saved, and the ready-made extension was put in place: no Node.js
     saved = json.loads((root / "extension" / "local.config.json").read_text(encoding="utf-8"))
     assert saved == {"elnOrigin": DEFAULT_ELN_ORIGIN}
-    assert run.npm.npm == [
-        ["ci"],
-        ["run", "package", "--", "--force", "--eln-origin", DEFAULT_ELN_ORIGIN],
-        ["run", "package:chrome", "--", "--force", "--eln-origin", DEFAULT_ELN_ORIGIN]]
-    assert all(cwd == root / "extension" for _argv, cwd in run.npm.calls)
+    assert run.npm.calls == []
+    assert run.github.downloads == ["chemlinker-9.8.7-firefox.xpi", "chemlinker-9.8.7-chrome.zip"]
+    for browser in ("firefox", "chrome"):
+        assert in_place(root, browser)["host_permissions"] == [f"{DEFAULT_ELN_ORIGIN}/*"]
+    assert f"The extension is in place, for the ELN at {DEFAULT_ELN_ORIGIN}." in run.text
     # one list of what is left, and the reminder
     assert run.text.count("What to do now:") == 1
     assert str(root / "extension" / "artifacts" / "chemlinker-9.8.7-firefox.xpi") in run.text
     assert str(root / "chrome-extension") in run.text
-    assert "update.ps1" in run.text and "update.sh" in run.text
+    assert "update.cmd" in run.text and "update.sh" in run.text
     assert "Registry check" not in run.text               # a new registry has nothing to check
 
 
@@ -447,7 +463,7 @@ def test_an_existing_registry_is_shown_and_used(tmp_path, target, registry, root
     assert "NEW, EMPTY" not in run.text and not run.script.asked("prefix")
     assert pinned(target) == str(home)
     assert registry.values == {REGISTRY_KEY: str(target.manifest_path)}
-    assert run.npm.npm[-1][:2] == ["run", "package"] and len(run.npm.npm) == 2
+    assert run.github.downloads == ["chemlinker-9.8.7-firefox.xpi"] and run.npm.calls == []
     assert "Registry check: The chemistry version did not change" in run.text
 
 
@@ -558,8 +574,10 @@ def test_yes_with_the_options_of_a_first_installation(tmp_path, target, registry
     assert install_host.locate_registry(home).config.id_format == \
         "XYZ{core:06d}_{stereo:02d}_{batch:03d}"
     assert registry.values == {CHROME_REGISTRY_KEY: str(target.chrome_manifest_path)}
-    assert run.npm.npm == [["ci"], ["run", "package:chrome", "--", "--force", "--eln-origin",
-                                    "https://eln.example.org:8443"]]
+    assert run.github.downloads == ["chemlinker-9.8.7-chrome.zip"] and run.npm.calls == []
+    assert in_place(root, "chrome")["host_permissions"] == ["https://eln.example.org/*"]
+    script = (root / "chrome-extension" / "background.js").read_text(encoding="utf-8")
+    assert '"https://eln.example.org:8443"' in script and "unibas" not in script
     saved = json.loads((root / "extension" / "local.config.json").read_text(encoding="utf-8"))
     assert saved == {"elnOrigin": "https://eln.example.org:8443"}
 
@@ -711,8 +729,8 @@ def test_upgrade_keeps_every_previous_choice(tmp_path, target, registry, root):
     assert run.script.prompts == []
     assert pinned(target) == str(home)
     assert registry.values == {CHROME_REGISTRY_KEY: str(target.chrome_manifest_path)}
-    assert run.npm.npm == [["ci"], ["run", "package:chrome", "--", "--force", "--eln-origin",
-                                    "https://eln.example.org"]]
+    assert run.github.downloads == ["chemlinker-9.8.7-chrome.zip"] and run.npm.calls == []
+    assert in_place(root, "chrome")["host_permissions"] == ["https://eln.example.org/*"]
     assert (root / "extension" / "local.config.json").stat().st_mtime_ns == config_before
     assert run.mnova.installs == 1
     assert "The MestReNova add-on was brought up to date in the-scripts-folder." in run.text
@@ -781,9 +799,11 @@ def test_dry_run_changes_nothing(tmp_path, target, registry, root):
     assert "Would write registry key HKCU\\Software\\Mozilla\\NativeMessagingHosts" in text
     assert "Would write registry key HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts" in text
     assert f"Would write {root / 'extension' / 'local.config.json'}" in text
-    assert f"Would run in {root / 'extension'}: npm ci" in text
-    assert "npm run package -- --force --eln-origin https://eln.example.org" in text
-    assert "npm run package:chrome -- --force --eln-origin https://eln.example.org" in text
+    assert run.github.urls == []                         # nothing is downloaded either
+    assert ("Would download https://github.com/smalljet-lab/ChemLinker/releases/download/"
+            "v9.8.7/chemlinker-9.8.7-firefox.xpi") in text
+    assert "chemlinker-9.8.7-chrome.zip" in text and "npm" not in text
+    assert "Would set the ELN address https://eln.example.org in the extension" in text
     assert f"Would write {root / 'chrome-extension'}" in text
     assert "Would install the MestReNova add-on" in text
     assert "What to do now" not in text
@@ -797,7 +817,8 @@ def test_dry_run_of_an_upgrade_does_not_open_the_registry(tmp_path, target, regi
               upgrade_registry=lambda folder: pytest.fail("must not be checked in a dry run"))
     assert run(dry_run=True, upgrade=True) == 0
     assert snapshot(tmp_path, registry) == before
-    assert "Would NOT build the extension: Node.js (node and npm) was not found." in run.text
+    assert "Would download https://github.com/" in run.text and run.github.urls == []
+    assert "Node.js" not in run.text
     assert f"Would check the stored structures of the registry in {home}" in run.text
 
 
@@ -809,46 +830,99 @@ def test_dry_run_with_questions_asks_no_final_confirmation(tmp_path, target, reg
     assert not run.script.asked("Continue?") and snapshot(tmp_path, registry) == before
 
 
-# --------------------------------------------------------------------------- the extension build
+# --------------------------------------------------------------------------- the extension
 
-def test_without_nodejs_the_installation_still_succeeds(tmp_path, target, root):
+def test_no_nodejs_is_needed(tmp_path, target, root):
     create_registry(tmp_path / "env-home")
     run = Run(target, root, node=False)
     assert run(yes=True) == 0
+    assert run.npm.calls == [] and "Node.js" not in run.text and "npm" not in run.text
+    assert in_place(root, "firefox")["version"] == "9.8.7"
+    assert str(root / "extension" / "artifacts" / "chemlinker-9.8.7-firefox.xpi") in run.text
+    assert "NOT in place" not in run.text
+
+
+def test_packages_downloaded_before_are_not_downloaded_again(tmp_path, target, root):
+    create_registry(tmp_path / "env-home")
+    assert Run(target, root)(yes=True) == 0
+    again = Run(target, root, node=False, github=GitHub(offline=True))
+    assert again(yes=True, eln_origin="https://eln.example.org") == 0
+    assert again.github.urls == [] and "downloaded before" in again.text
+    assert in_place(root, "chrome")["host_permissions"] == ["https://eln.example.org/*"]
+
+
+def test_without_a_connection_the_installation_still_succeeds(tmp_path, target, root):
+    create_registry(tmp_path / "env-home")
+    run = Run(target, root, node=False, github=GitHub(offline=True))
+    assert run(yes=True) == 0
     assert target.manifest_path.is_file() and run.npm.calls == []
-    assert "Build the extension - it was NOT built:" in run.text
-    assert "Node.js was not found." in run.text
-    assert "Install Node.js (the LTS version, https://nodejs.org), then run the installer" in run.text
-    assert f"download the ready-made extension packages of version {__version__}" in run.text
-    assert "https://github.com/smalljet-lab/ChemLinker/releases" in run.text
-    assert "chemlinker-9.8.7-firefox.xpi that you downloaded" in run.text
-    assert "With the downloaded chemlinker-9.8.7-chrome.zip: unpack it first" in run.text
+    assert "  1. Get the extension - it is NOT in place yet:" in run.text
+    assert "The ready-made extension could not be downloaded:" in run.text
+    assert "Connect to the internet and run the installer (or the update) again." in run.text
+    assert "Firefox (after step 1)" in run.text and "Node.js" not in run.text
     assert str(root / "extension" / "dist") not in run.text
 
 
-def test_ready_made_packages_are_only_offered_for_the_default_address(tmp_path, target, root):
+def test_a_version_without_a_release_says_so(tmp_path, target, root):
     create_registry(tmp_path / "env-home")
-    run = Run(target, root, node=False)
-    assert run(yes=True, eln_origin="https://eln.example.org") == 0
-    assert "Install Node.js" in run.text
-    assert "download the ready-made" not in run.text
-    assert "cannot be used: they are built" in run.text
-    assert "downloaded" not in run.text and "Firefox (after step 1)" in run.text
+    run = Run(target, root, node=False, github=GitHub("1.0.0"))
+    assert run(yes=True) == 0
+    assert "There is no ready-made extension of version 9.8.7 on" in run.text
+    assert "https://github.com/smalljet-lab/ChemLinker/releases" in run.text
+    assert "docs/development.md" in run.text
+
+
+def test_a_damaged_download_is_reported_with_exit_code_1(tmp_path, target, root):
+    create_registry(tmp_path / "env-home")
+    run = Run(target, root, node=False, fetch=lambda url: b"<html>a login page</html>")
+    assert run(yes=True) == 1
+    assert target.manifest_path.is_file() and "is not a usable extension package" in run.text
+    assert not (root / "extension" / "artifacts" / "release").exists()
+
+
+def test_a_developer_without_the_packages_gets_a_build(tmp_path, target, root):
+    """Node.js is not needed, but where it is there (a developer's PC) and no
+    ready-made package can be had, the extension is built instead."""
+    create_registry(tmp_path / "env-home")
+    run = Run(target, root, github=GitHub(offline=True))
+    assert run(yes=True, browser="firefox") == 0
+    assert "building it with Node.js instead" in run.text
+    assert run.npm.npm == [["ci"], ["run", "package", "--", "--force", "--eln-origin",
+                                    DEFAULT_ELN_ORIGIN]]
+
+
+def test_build_extension_builds_with_npm(tmp_path, target, root):
+    create_registry(tmp_path / "env-home")
+    run = Run(target, root)
+    assert run(yes=True, build_extension=True, eln_origin="https://eln.example.org") == 0
+    assert run.github.urls == []
+    assert run.npm.npm == [
+        ["ci"],
+        ["run", "package", "--", "--force", "--eln-origin", "https://eln.example.org"],
+        ["run", "package:chrome", "--", "--force", "--eln-origin", "https://eln.example.org"]]
+    assert all(cwd == root / "extension" for _argv, cwd in run.npm.calls)
+    dry = Run(target, root)
+    assert dry(dry_run=True, yes=True, build_extension=True) == 0
+    assert "npm run package -- --force --eln-origin" in dry.text and dry.github.urls == []
+
+    without = Run(target, root, node=False)
+    assert without(yes=True, build_extension=True) == 0
+    assert "Building the extension needs Node.js, which was not found." in without.text
+    assert "without --build-extension: it uses the ready-made packages" in without.text
 
 
 def test_an_old_nodejs_is_explained(tmp_path, target, root):
     create_registry(tmp_path / "env-home")
     run = Run(target, root, npm=Npm(version="v18.20.4"))
-    assert run(yes=True) == 0
+    assert run(yes=True, build_extension=True) == 0
     assert run.npm.npm == []
     assert "Node.js v18.20.4 is too old" in run.text and "22.12 or newer" in run.text
-    assert "firefox.xpi that you downloaded" in run.text
 
 
 def test_a_failing_build_is_reported_with_exit_code_1(tmp_path, target, root):
     create_registry(tmp_path / "env-home")
     run = Run(target, root, npm=Npm(fail="package"), mnova=Mnova(found=True, installed=True))
-    assert run(yes=True) == 1
+    assert run(yes=True, build_extension=True) == 1
     assert target.manifest_path.is_file()                # the host is registered all the same
     assert "npm ERR! it broke" in run.text
     assert "'npm run package -- --force --eln-origin" in run.text and "failed" in run.text
@@ -865,11 +939,11 @@ def test_npm_ci_only_when_the_lock_file_is_newer(tmp_path, target, root):
     lock = root / "extension" / "package-lock.json"
     os.utime(lock, (1_000_000, 1_000_000))
     fresh = Run(target, root)
-    assert fresh(yes=True, browser="firefox") == 0
+    assert fresh(yes=True, browser="firefox", build_extension=True) == 0
     assert [c[0] for c in fresh.npm.npm] == ["run"]
     os.utime(marker, (500_000, 500_000))
     stale = Run(target, root)
-    assert stale(yes=True, browser="firefox") == 0
+    assert stale(yes=True, browser="firefox", build_extension=True) == 0
     assert [c[0] for c in stale.npm.npm] == ["ci", "run"]
 
 
@@ -878,9 +952,9 @@ def test_skip_extension(tmp_path, target, root):
     run = Run(target, root, "", "", "")
     assert run(skip_extension=True) == 0
     assert run.npm.calls == [] and not run.script.asked("ELN address")
-    assert "The extension was not built (--skip-extension)." in run.text
+    assert "The extension was left as it is (--skip-extension)." in run.text
     assert not (root / "extension" / "local.config.json").exists()
-    assert "Build the extension - it was NOT built:" in run.text
+    assert "Get the extension - it is NOT in place yet:" in run.text
     assert "Run the installer again without --skip-extension." in run.text
     assert "Firefox (after step 1)" in run.text and "downloaded" not in run.text
     saved = Run(target, root)
@@ -894,7 +968,7 @@ def test_skip_extension(tmp_path, target, root):
         built.write_text("x", encoding="utf-8")
     there = Run(target, root)
     assert there(yes=True, skip_extension=True) == 0
-    assert "NOT built" not in there.text and "(after step 1)" not in there.text
+    assert "NOT in place" not in there.text and "(after step 1)" not in there.text
     assert "  1. Firefox: install the extension file" in there.text
 
 
@@ -918,7 +992,7 @@ def test_the_eln_question(tmp_path, target, root):
     assert run.script.prompts[2] == "ELN address [https://old.example.org]: "
     assert "it must start with https://" in run.text and "must not contain a path" in run.text
     assert read_saved_eln_origin(root) == ("https://new.example.org", None)
-    assert run.npm.npm[-1][-1] == "https://new.example.org"
+    assert in_place(root, "firefox")["host_permissions"] == ["https://new.example.org/*"]
 
 
 @pytest.mark.parametrize("content", ["{broken", '{"elnOrigin": "https://eln.example.org/path"}'])
@@ -958,7 +1032,7 @@ def test_an_unusable_saved_address_is_never_replaced_silently(tmp_path, target, 
     given = Run(target, root)
     assert given(upgrade=True, eln_origin="https://other.example.org") == 0
     assert read_saved_eln_origin(root) == ("https://other.example.org", None)
-    assert given.npm.npm[-1][-1] == "https://other.example.org"
+    assert in_place(root, "firefox")["host_permissions"] == ["https://other.example.org/*"]
 
 
 # --------------------------------------------------------------------------- MestReNova
@@ -1127,6 +1201,7 @@ def command(monkeypatch, capsys, target, root):
     monkeypatch.setattr(install_host, "default_target", lambda **kw: target)
     monkeypatch.setattr(setup_wizard, "find_project_root", lambda: root)
     monkeypatch.setattr(setup_wizard.shutil, "which", lambda name: None)
+    monkeypatch.setattr(setup_wizard, "_fetch", GitHub("9.8.7"))
     monkeypatch.setattr(setup_wizard, "_mnova_status",
                         lambda: {"supported": False, "installed": False,
                                  "mestrenova": {"found": False}})
@@ -1161,7 +1236,8 @@ def test_command_installs(command, tmp_path, target, registry, monkeypatch):
     assert code == 0, err
     assert "A NEW, EMPTY registry was created" in out and "What to do now:" in out
     assert pinned(target) == str(home) and REGISTRY_KEY in registry.values
-    assert "Node.js was not found." in out
+    assert "The extension is in place, for the ELN at https://eln.example.org." in out
+    assert "Node.js" not in out
     # the low-level commands still work on the same installation
     code, out, _ = command("host-status", "--browser", "firefox")
     assert code == 0 and f"Extension home  {home} (host configuration)" in out

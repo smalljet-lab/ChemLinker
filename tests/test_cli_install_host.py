@@ -119,7 +119,7 @@ def test_install_host_human_output(run, target, registry, tmp_path):
     # which Firefox editions keep an unsigned file, and what ordinary Firefox does
     assert "Firefox ESR, Developer Edition and Nightly install it for good" in out
     assert "Ordinary Firefox (release, beta) refuses a file that Mozilla has not signed" in out
-    assert "npm ci" in out and "npm run package" in out and "package:chrome" not in out
+    assert "install.cmd" in out and "ready-made packages" in out and "npm" not in out
     assert "NEW, EMPTY" not in out
     assert "COMPOUND_REGISTRY_HOME is set" in out
     if target.platform == "windows":
@@ -381,7 +381,7 @@ def test_install_host_chrome(run, target, registry, tmp_path):
     assert "registered with Chrome for the current user" in out
     assert f"Chrome manifest {target.chrome_manifest_path}" in out
     assert f"Extension uses  {chosen}" in out
-    assert "npm run package:chrome" in out and "chrome://extensions" in out
+    assert "install.cmd" in out and "chrome://extensions" in out
     assert str(PROJECT_ROOT / "chrome-extension") in out
     assert "Load unpacked" in out and "Developer mode" in out
     assert "about:debugging" not in out and "xpi" not in out
@@ -402,7 +402,7 @@ def test_install_host_both(run, target, registry, tmp_path):
     assert f"Chrome manifest {target.chrome_manifest_path}" in out
     assert f"Host config     {target.sidecar_path} (shared by Firefox and Chrome)" in out
     assert str(PROJECT_ROOT / "extension" / "artifacts") in out
-    assert "npm run package:chrome" in out and out.count("Next steps") == 1
+    assert "install.cmd" in out and out.count("Next steps") == 1
     assert target.manifest_path.is_file() and target.chrome_manifest_path.is_file()
     doc = json.loads(run("--json", "install-host", "--browser", "both")[1])
     assert doc["browsers"] == ["firefox", "chrome"] and doc["home_choice"] == "kept"

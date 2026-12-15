@@ -14,8 +14,8 @@
       3. starts the guided installation, "compound-registry setup". It asks for the data folder
          (where the registry database, its backups and the compound files are stored), the
          browser(s), the address of the ELN and the MestReNova add-on, registers the registry
-         program with the browser, builds the extension (needs Node.js) and lists what is
-         left to do by hand.
+         program with the browser, puts the extension in place (the ready-made packages of
+         this version, downloaded from GitHub) and lists what is left to do by hand.
 
     Running it again is safe: every question then shows the previous choice as its default.
     To bring an installation up to date, use update.ps1 (update.cmd).
@@ -30,7 +30,8 @@
         --id-format TEMPLATE full ID template of a NEW registry (permanent)
         --mnova yes|no       install / refresh the MestReNova add-on, or leave it alone
         --recognition yes|no install / refresh ChemResolver (optional, about 2.8 GB), or leave it alone
-        --skip-extension     do not build the extension
+        --skip-extension     leave the extension as it is (no download)
+        --build-extension    for developers: build the extension with Node.js instead
         --force              replace a browser registration of another installation
         --yes                ask nothing: take every default or previous choice
         --upgrade            ask nothing and keep everything as it is installed

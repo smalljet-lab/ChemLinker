@@ -10,10 +10,12 @@ __pycache__/
 # Node
 node_modules/
 
-# Extension build output (recreated by the installer or `npm run build*`)
+# Extension build output (put in place by the installer or `npm run build*`)
 extension/dist/
+extension/dist.new/
 extension/artifacts/
 /chrome-extension/
+/chrome-extension.new/
 *.xpi
 
 # The ELN address chosen at installation (extension/local.config.json)

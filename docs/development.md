@@ -6,7 +6,7 @@ For people who change the code. Users only need the [README](../README.md).
 
 ```
 install.cmd / install.ps1 / install.sh   bootstrap: uv, Python environment, then "compound-registry setup"
-update.cmd  / update.ps1  / update.sh    fetch the new version, then install with --upgrade
+update.cmd  / update.ps1  / update.sh    fetch the new version (newest release, or git pull in a checkout), then install with --upgrade
 pyproject.toml, uv.lock                  Python package definition and locked dependencies
 scripts/set-version.py                   sets or checks the version in every file that carries it
 src/compound_registry/                   the Python package
@@ -47,6 +47,7 @@ The outer shell:
 | `host.py` | The program the browser starts (`compound-registry-host`). One frame in, one frame out. Never creates a registry. Log: `<home>/logs/host.log`. |
 | `install_host.py` | Registers the host with Firefox and Chrome for the current user. All writes go through a `HostTarget`, which tests replace. |
 | `setup_wizard.py` | `compound-registry setup`, the guided installation. Everything that touches the machine is in its `Environment`, which tests replace. |
+| `release.py` | The ready-made releases on GitHub. Puts the extension packages of the program's version in place (downloaded once into `extension/artifacts/release/`, rewritten for another ELN address in Python, so users never need Node.js), and `compound-registry update-program`: unpacks the newest release's source archive over a folder that is not a git checkout. |
 | `cli.py` | `compound-registry <command>`. |
 
 Outside programs:
@@ -104,6 +105,8 @@ holds these rules (permissions, pages, bundles, where OpenChemLib may be).
 ## Setting up
 
 You need uv and Node.js (20.19 or newer of the 20 series, or 22.12 or newer).
+Node.js is for development only: the installer and the update use the
+ready-made packages of the release and never build the extension.
 
 ```
 uv sync            # creates .venv with the dev group (pytest)
@@ -113,6 +116,11 @@ npm ci
 
 Notes:
 
+- The installer puts the ready-made extension of the program's version in
+  place, not your own build. To install your build instead, run the installer
+  with `--build-extension` (it then runs `npm run package` for the chosen
+  browsers). Without a release of the version (a version number not yet
+  released) and with Node.js on the PC, the installer builds by itself.
 - The installer runs `uv sync --locked --no-dev`, which removes pytest from
   `.venv`. After running the installer or the update script in a development
   checkout, run `uv sync` again.
@@ -388,6 +396,16 @@ What the workflows do:
 
 The release workflow does not run the Python tests. Wait for CI to pass on
 `main` before you push the tag.
+
+Push the tag for every version you hand out. The installer and the update
+take the extension from the release of exactly the program's version
+(`release.package_url`), and the update looks for new versions in the
+releases (`releases/latest`); a version without a release can only be
+installed by someone who builds the extension. `release.for_eln` rewrites a
+package for another ELN address and refuses one that names the default
+address anywhere except the manifest's `host_permissions` and `matches` and
+the one string literal of `src/shared/site.ts`, so keep the address there
+only.
 
 The extension warns the user when its first two version numbers differ from
 the program's. So raise the second number when extension and program must be

@@ -1,8 +1,10 @@
 # Browsers: the Firefox and Chrome builds
 
-The installer builds and packages the extension for you. This page explains
-what it does, for people who build by hand, use another ELN address, or want
-to sign the Firefox package.
+The installer puts the extension in place for you: it downloads the
+ready-made packages of the program's version from the Releases page and, for
+another ELN address, rewrites the address in them (`src/compound_registry/release.py`).
+Users never build anything. This page is for people who build by hand
+(developers, with Node.js), or want to sign the Firefox package.
 
 ## One source tree, two builds
 
@@ -18,8 +20,10 @@ is derived from it at build time by `extension/scripts/chrome-manifest.mjs`
 (service worker instead of background script, PNG icons, the fixed `key`).
 
 `extension/dist/`, `extension/artifacts/` and `chrome-extension/` are build
-outputs. They are deleted and recreated by every build and are not in git.
-Never put your own files there.
+outputs (the installer writes the ready-made packages to the same places,
+and keeps the downloaded originals in `extension/artifacts/release/`). They
+are deleted and recreated by every build and are not in git. Never put your
+own files there.
 
 ## Build and package commands
 
@@ -71,6 +75,9 @@ host. An invalid address stops the build with one line of explanation and
 writes nothing.
 
 The packages on the GitHub Releases page are built for the default address.
+The installer sets another address in them without a build: it changes the
+manifest's `host_permissions` and `matches` and the address string in the
+scripts, the same places the build writes.
 
 ## Loading the extension
 

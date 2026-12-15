@@ -25,8 +25,7 @@ same PC. The registry is one folder that you choose and back up.
 | Browser | Firefox 140 or newer, or Chrome 120 or newer. Read [which Firefox](#3-load-the-extension-in-the-browser) before you start. |
 | ELN | Sciformation, served over https at the root of its host. The default address is `https://sciformation.chemie.unibas.ch`; any other address is a setting, see [Using another Sciformation address](#using-another-sciformation-address). |
 | uv | The Python package manager the project uses. The installer offers to install it. You do not need to install Python yourself. |
-| Node.js | Only to build the extension: version 20.19 or newer of the 20 series, or 22.12 or newer (the current LTS version from <https://nodejs.org> is fine). Not needed if you use the [ready-made packages](#ready-made-extension-packages). |
-| Internet | During installation and updates only (Python packages, build tools). |
+| Internet | During installation and updates only (Python packages, the ready-made extension, new versions). |
 | ChemDraw (optional) | Desktop ChemDraw on Windows, for compound names and for opening synthesis routes. Tried with ChemDraw 26. |
 | MestReNova (optional) | On Windows, for the NMR add-on. Tried with MestReNova 17. |
 | Reading reactions from the screen (optional) | An extra part of about 2.8 GB on disk that uses about 2.5 GB of memory while it runs. No graphics card is needed. See [Capture a reaction from the screen](#capture-a-reaction-from-the-screen-optional). |
@@ -38,13 +37,11 @@ Windows user only.
 
 ### 1. Get the project folder
 
-Either download the ZIP from
-<https://github.com/smalljet-lab/ChemLinker> (green **Code** button,
-**Download ZIP**) and unpack it, or clone it:
+Open the Releases page, <https://github.com/smalljet-lab/ChemLinker/releases>,
+and under the newest release download **Source code (zip)**. Unpack it.
 
-```
-git clone https://github.com/smalljet-lab/ChemLinker.git
-```
+(If you use git, you can clone the project instead:
+`git clone https://github.com/smalljet-lab/ChemLinker.git`.)
 
 Put the folder where it can stay, for example `C:\Users\<you>\compound-registry`.
 The program runs from this folder. If you move or delete it later, the browser
@@ -95,13 +92,14 @@ Then the questions come in this order:
    changed before this point.
 
 The installer then creates the registry (if you said so), registers the
-registry program with the browser, builds the extension and ends with a list
-headed `What to do now:`. That list contains the exact file and folder names
-for the next step.
+registry program with the browser, downloads the ready-made extension of
+this version from the Releases page (about 1 MB) and sets it up for your ELN
+address, and ends with a list headed `What to do now:`. That list contains
+the exact file and folder names for the next step.
 
-If Node.js is missing or too old, everything except the extension is
-installed and the installer says so. Install Node.js and run `install.cmd`
-again, or use the [ready-made packages](#ready-made-extension-packages).
+If the download fails (for example, no internet connection), everything
+except the extension is installed and the installer says so. Run
+`install.cmd` again when the PC is online.
 
 To see what the installer would do without changing anything, run in a
 PowerShell window in the project folder:
@@ -150,27 +148,10 @@ The questions and the steps are the same as on Windows. Differences:
   not be able to start the registry program. If the panel cannot reach the
   program, use a Firefox installed the ordinary way.
 
-## Ready-made extension packages
-
-If you do not want to install Node.js, download the two extension packages
-from the Releases page,
-<https://github.com/smalljet-lab/ChemLinker/releases>:
-
-- `chemlinker-<version>-firefox.xpi` for Firefox. Install it as
-  described above.
-- `chemlinker-<version>-chrome.zip` for Chrome. Unpack it into a folder
-  that can stay, and choose that folder with **Load unpacked**.
-
-These packages work only with the default ELN address
-(`https://sciformation.chemie.unibas.ch`). You still have to run the installer:
-it installs the registry program and registers it with the browser. Take the
-packages of the same version as the program.
-
 ## Using another Sciformation address
 
-The extension runs on exactly one ELN address, and the address is built into
-it. Answer the installer's **ELN address** question with your address, or pass
-it as an option:
+The extension runs on exactly one ELN address. Answer the installer's
+**ELN address** question with your address, or pass it as an option:
 
 ```
 powershell -ExecutionPolicy Bypass -File install.ps1 --eln-origin https://eln.example.org
@@ -179,19 +160,21 @@ powershell -ExecutionPolicy Bypass -File install.ps1 --eln-origin https://eln.ex
 Rules: the address must start with `https://`, it may have a port
 (`https://eln.example.org:8443`), and it must not have a path, because
 Sciformation has to be at the root of the host. The installer saves the address
-in `extension\local.config.json` and updates keep it. For another address you
-need Node.js, because the extension has to be built on your PC.
+in `extension\local.config.json`, writes it into the extension, and updates
+keep it. Nothing has to be built.
 
 ## Update
 
 1. Close Firefox, Chrome and MestReNova. The program file cannot be replaced
    while a browser has it open. On Windows the update tells you and waits.
-2. Get the new version:
-   - if you cloned with git, the update script fetches it itself;
-   - if you downloaded the ZIP, download the new ZIP and unpack it over the
-     project folder, replacing the files.
-3. Double-click `update.cmd` (or run `update.ps1`; on macOS/Linux
+2. Double-click `update.cmd` (or run `update.ps1`; on macOS/Linux
    `sh update.sh`).
+
+The update looks for a newer version on the Releases page. If there is one,
+it downloads it and unpacks it over the project folder, then installs it,
+including the extension of the new version. If the program is up to date, it
+only refreshes the installation. (A folder cloned with git is updated with
+`git pull` instead.)
 
 The update asks nothing. It keeps your registry, your choice of browsers, the
 ELN address and, if it is installed, the MestReNova add-on (which it brings up
@@ -516,7 +499,8 @@ browser extension (`extension/`) and a MestReNova script. See:
 
 - [docs/development.md](docs/development.md): repository layout, development
   setup, tests, how the parts talk to each other, releasing, and the rules for
-  compatible upgrades.
+  compatible upgrades. Building the extension yourself needs Node.js; users
+  never do.
 - [docs/browsers.md](docs/browsers.md): the Firefox and Chrome builds,
   packaging, the fixed Chrome extension ID, signing for ordinary Firefox.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version.

@@ -1453,11 +1453,26 @@ def cmd_setup(ctx: Context) -> int:
         id_prefix=args.id_prefix, id_format=args.id_format,
         create_registry=args.create_registry, mnova=args.mnova,
         recognition=args.recognition,
-        skip_extension=args.skip_extension, force=args.force, yes=args.yes,
-        upgrade=args.upgrade, dry_run=args.dry_run)
+        skip_extension=args.skip_extension, build_extension=args.build_extension,
+        force=args.force, yes=args.yes, upgrade=args.upgrade, dry_run=args.dry_run)
     env = setup_wizard.real_environment(lambda prompt: input(_ascii(prompt)), out,
                                         _stdin_is_terminal())
     return setup_wizard.run_setup(options, env)
+
+
+def cmd_update_program(ctx: Context) -> int:
+    """Download the newest release's program files over this folder (what
+    update.ps1 / update.sh run when the folder is not a git checkout)."""
+    from . import __version__, release, setup_wizard
+
+    if ctx.json:
+        raise RegistryError("'update-program' has no --json output.", code="invalid_argument")
+    root = setup_wizard.find_project_root()
+    if root is None:
+        raise RegistryError("This program does not run from its project folder, so there is "
+                            "nothing to update here.", code="invalid_argument")
+    release.update_program(root, __version__, say=out, dry_run=ctx.args.dry_run)
+    return 0
 
 
 def cmd_uninstall_host(ctx: Context) -> int:
@@ -1878,7 +1893,7 @@ def add_install_host_parser(sub, common) -> None:
                                    "the browser (--browser firefox, chrome or both) for the "
                                    "current user (no administrator rights). This is the "
                                    "low-level command; 'setup' asks for everything and also "
-                                   "builds the extension. "
+                                   "puts the extension in place. "
                                    "Which registry the extension uses: --home PATH (here or "
                                    "before the command) pins PATH; --default-home switches to "
                                    "the default registry ($COMPOUND_REGISTRY_HOME as the browser "
@@ -1976,12 +1991,14 @@ def add_setup_parser(sub, common) -> None:
                                    "asks for the data folder, the browser(s), the ELN address "
                                    "and the MestReNova add-on (Enter accepts the default shown "
                                    "in brackets), then registers the registry program with the "
-                                   "browser, builds the extension and says what is left to do "
-                                   "by hand. Every option answers its question in advance.")
+                                   "browser, puts the extension in place (the ready-made "
+                                   "packages of this version, downloaded from the release when "
+                                   "they are not there yet) and says what is left to do by "
+                                   "hand. Every option answers its question in advance.")
     p.add_argument("--browser", choices=sorted(_BROWSER_CHOICES),
                    help="the browser(s) to set up")
     p.add_argument("--eln-origin", metavar="URL",
-                   help="address of the Sciformation ELN the extension is built for, e.g. "
+                   help="address of the Sciformation ELN the extension works on, e.g. "
                         "https://eln.example.org (https, host and optional port only)")
     p.add_argument("--create-registry", action="store_true",
                    help="create a NEW, EMPTY registry in the data folder without asking, if "
@@ -2000,7 +2017,10 @@ def add_setup_parser(sub, common) -> None:
                         "Without this option the installer asks; --yes never installs it and "
                         "--upgrade only refreshes an existing one")
     p.add_argument("--skip-extension", action="store_true",
-                   help="do not build the extension packages")
+                   help="leave the extension as it is (no download, no build)")
+    p.add_argument("--build-extension", action="store_true",
+                   help="for developers: build the extension from the sources in this folder "
+                        "with Node.js (npm) instead of using the ready-made packages")
     p.add_argument("--force", action="store_true",
                    help="replace a browser registration that belongs to another installation")
     p.add_argument("--yes", action="store_true",
@@ -2009,12 +2029,26 @@ def add_setup_parser(sub, common) -> None:
                         "(--home) unless these options say so")
     p.add_argument("--upgrade", action="store_true",
                    help="ask nothing and keep everything as it is installed (registry, "
-                        "browsers, ELN address, add-on): refresh the registration, rebuild the "
+                        "browsers, ELN address, add-on): refresh the registration and the "
                         "extension, refresh the add-on if it is installed")
     p.add_argument("--dry-run", action="store_true",
                    help="print what would be done and every file that would be written; "
                         "change nothing")
     p.set_defaults(handler=cmd_setup)
+
+
+def add_update_program_parser(sub, common) -> None:
+    p = sub.add_parser("update-program",
+                       help="download the newest release over this program folder",
+                       description="What update.ps1 / update.sh run in a program folder that is "
+                                   "not a git checkout: when the newest release on GitHub is "
+                                   "newer than this program, download it and unpack it over "
+                                   "this folder. Your data, the Python environment and the "
+                                   "saved settings are not touched. Then run 'setup --upgrade' "
+                                   "(the update scripts do).")
+    p.add_argument("--dry-run", action="store_true",
+                   help="only say whether a newer version exists; change nothing")
+    p.set_defaults(handler=cmd_update_program)
 
 
 def add_uninstall_host_parser(sub, common) -> None:
@@ -2034,6 +2068,7 @@ def add_uninstall_host_parser(sub, common) -> None:
 #: Subcommand parser builders, in help order. Add new commands here.
 COMMANDS: list[Callable[[Any, argparse.ArgumentParser], None]] = [
     add_setup_parser,
+    add_update_program_parser,
     add_init_parser,
     add_register_parser,
     add_lookup_parser,

@@ -8,22 +8,24 @@
         powershell -ExecutionPolicy Bypass -File update.ps1
 
     The script
-      1. fetches the new program files when this folder is a git checkout
-         (git pull --ff-only). It stops when files in this folder were changed locally or
-         the branch has diverged. When the folder is not a git checkout: download the new
-         version, unpack it over this folder, then run this script;
+      1. fetches the new program files. A folder that was downloaded (not a git checkout)
+         gets the newest release from GitHub, unpacked over this folder, when it is newer
+         than the installed program ("compound-registry update-program"). A git checkout
+         is updated with git pull --ff-only; it stops when files in this folder were
+         changed locally or the branch has diverged;
       2. runs the installer with --upgrade: nothing is asked and every choice of the
          installation is kept (data folder, browsers, ELN address, MestReNova add-on). The
-         Python environment and the browser registration are refreshed, the extension is
-         built again, the add-on is refreshed if it is installed, and the stored structures
-         are checked if the chemistry version changed;
+         Python environment and the browser registration are refreshed, the ready-made
+         extension of the new version is put in place (downloaded if it is not there yet),
+         the add-on is refreshed if it is installed, and the stored structures are checked
+         if the chemistry version changed;
       3. ends with the list of what is left to do by hand (the extension in the browser,
          MestReNova).
 
     The registry itself (database, journal, backups, compound files) is never replaced.
 
     Options of "compound-registry setup" can be added and are passed on, for example
-    --dry-run (only print what would be done; with it nothing is fetched either).
+    --dry-run (only print what would be done; with it nothing is downloaded or changed).
 
 .PARAMETER NoPull
     Do not fetch anything: use the program files that are in this folder. Same as --no-pull.
@@ -82,14 +84,32 @@ Write-Host "ChemLinker: installed program version $Before"
 if ($NoPull) {
     Write-Host "==> Not fetching anything (-NoPull): using the files in $Root"
 }
+elseif (-not (Test-Path (Join-Path $Root ".git"))) {
+    $Cli = Join-Path $Root ".venv\Scripts\compound-registry.exe"
+    if (-not (Test-Path $Cli)) {
+        Stop-Update ("ChemLinker is not installed in this folder yet. Double-click install.cmd " +
+                     "first; later updates go through this script.")
+    }
+    Write-Host "==> Looking for a new version on GitHub"
+    if ($DryRun) {
+        & $Cli update-program --dry-run
+    }
+    else {
+        & $Cli update-program
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Update ("The new version could not be fetched; see the message above. Nothing " +
+                         "was installed. Check the internet connection and run this script " +
+                         "again, or run it with -NoPull to refresh the installation with the " +
+                         "files that are here.")
+        }
+        $After = Get-ProgramVersion
+        if ($After -ne $Before) {
+            Write-Host "Program version: $Before -> $After"
+        }
+    }
+}
 elseif ($DryRun) {
     Write-Host "==> Dry run: nothing is fetched"
-}
-elseif (-not (Test-Path (Join-Path $Root ".git"))) {
-    Write-Host "This folder is not a git checkout, so the new version is not fetched automatically."
-    Write-Host "To get it: download the new version of the project and unpack it over this folder"
-    Write-Host "($Root), replacing the files, then run this script again."
-    Write-Host "==> Going on with the files that are here now"
 }
 elseif (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Stop-Update ("This folder is a git checkout, but git was not found. Install git, or download " +

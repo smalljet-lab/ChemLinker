@@ -4,20 +4,21 @@
 # Usage:  sh update.sh [--no-pull] [options of "compound-registry setup"]
 #
 # The script
-#   1. fetches the new program files when this folder is a git checkout
-#      (git pull --ff-only). It stops when files in this folder were changed locally or
-#      the branch has diverged. When the folder is not a git checkout: download the new
-#      version, unpack it over this folder, then run this script;
+#   1. fetches the new program files. A folder that was downloaded (not a git checkout)
+#      gets the newest release from GitHub, unpacked over this folder, when it is newer
+#      than the installed program. A git checkout is updated with git pull --ff-only; it
+#      stops when files in this folder were changed locally or the branch has diverged;
 #   2. runs the installer with --upgrade: nothing is asked and every choice of the
 #      installation is kept (data folder, browsers, ELN address). The Python environment
-#      and the browser registration are refreshed, the extension is built again, and the
-#      stored structures are checked if the chemistry version changed;
+#      and the browser registration are refreshed, the ready-made extension of the new
+#      version is put in place (downloaded if it is not there yet), and the stored
+#      structures are checked if the chemistry version changed;
 #   3. ends with the list of what is left to do by hand (the extension in the browser).
 #
 # The registry itself (database, journal, backups, compound files) is never replaced.
 #
 #   --no-pull    do not fetch anything: use the program files that are in this folder
-#   --dry-run    only print what would be done; nothing is fetched or changed
+#   --dry-run    only print what would be done; nothing is downloaded or changed
 
 set -u
 
@@ -37,7 +38,7 @@ main() {
         case "$argument" in
             --no-pull) NO_PULL=1 ;;
             -h|--help)
-                sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+                sed -n '2,/^$/p' "$0" | sed -e '/^$/d' -e 's/^# \{0,1\}//'
                 exit 0
                 ;;
             --dry-run)
@@ -53,13 +54,19 @@ main() {
 
     if [ -n "$NO_PULL" ]; then
         echo "==> Not fetching anything (--no-pull): using the files in $ROOT"
+    elif [ ! -e "$ROOT/.git" ]; then
+        cli="$ROOT/.venv/bin/compound-registry"
+        [ -x "$cli" ] || fail "ChemLinker is not installed in this folder yet. Run 'sh install.sh' first; later updates go through this script."
+        echo "==> Looking for a new version on GitHub"
+        if [ -n "$DRY_RUN" ]; then
+            "$cli" update-program --dry-run
+        else
+            "$cli" update-program || fail "The new version could not be fetched; see the message above. Nothing was installed. Check the internet connection and run this script again, or run it with --no-pull to refresh the installation with the files that are here."
+            after=$(program_version)
+            [ "$after" = "$before" ] || echo "Program version: $before -> $after"
+        fi
     elif [ -n "$DRY_RUN" ]; then
         echo "==> Dry run: nothing is fetched"
-    elif [ ! -e "$ROOT/.git" ]; then
-        echo "This folder is not a git checkout, so the new version is not fetched automatically."
-        echo "To get it: download the new version of the project and unpack it over this folder"
-        echo "($ROOT), replacing the files, then run this script again."
-        echo "==> Going on with the files that are here now"
     elif ! command -v git >/dev/null 2>&1; then
         fail "This folder is a git checkout, but git was not found. Install git, or download the new version, unpack it over this folder and run this script with --no-pull."
     else

@@ -5,6 +5,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
+## [0.17.0] - unreleased
+
+### Changed
+
+- **Installing and updating no longer need Node.js.** The installer downloads
+  the ready-made extension of its version from the Releases page (about 1 MB,
+  once) and sets it up for your ELN address, also for an address other than
+  the default. Nothing is built on your PC.
+- **The update downloads the new version itself.** Double-click
+  `update.cmd`: when the Releases page has a newer version, it is downloaded,
+  unpacked over the program folder and installed, extension included. Your
+  data, the Python environment and the saved ELN address are kept. A folder
+  cloned with git is still updated with `git pull`.
+- To install, download **Source code (zip)** of the newest release from the
+  Releases page (no longer the ZIP of the main branch).
+
+### Upgrading from 0.16.1
+
+- If you installed from a downloaded ZIP, get this version once by hand:
+  download **Source code (zip)** of release 0.17.0 from the Releases page,
+  unpack it over your program folder (replace the files) and double-click
+  `update.cmd`. From then on `update.cmd` fetches new versions itself.
+- If you cloned with git, run `update.cmd` as usual.
+- Node.js can be uninstalled if you installed it only for ChemLinker.
+
 ## [0.16.1] - 2026-12-15
 
 ### Changed
