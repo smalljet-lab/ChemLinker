@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, macos-support]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,16 +16,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows only for now. On ubuntu-latest and macos-latest a few tests
-        # that imitate Windows paths fail; add them back once those are fixed.
-        os: [windows-latest]
+        os: [windows-latest, macos-latest]
     env:
       COMPOUND_REGISTRY_NO_CHEMDRAW: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
-      - run: uv run pytest
+      - run: uv run pytest --junitxml=pytest-results.xml
+      - name: Show the failed tests as annotations
+        if: failure()
+        shell: bash
+        run: uv run python scripts/ci-annotate-failures.py pytest-results.xml
 
   extension:
     name: Extension tests and builds
