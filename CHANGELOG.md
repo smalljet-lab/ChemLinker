@@ -5,7 +5,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The registry
 program and the browser extension are released together under one version
 number.
 
-## [Unreleased]
+## [0.18.0] - 2026-12-15
 
 ### Added
 
@@ -31,6 +31,11 @@ number.
   Homebrew or the system updates (an update of that Python would have broken
   the installation). On an Intel Mac, or a Terminal running under Rosetta, it
   stops at once and says why.
+
+### Upgrading from 0.17.0
+
+- On Windows, double-click `update.cmd`. Nothing changes for an installed
+  ChemResolver: it stays installed and up to date.
 
 ## [0.17.0] - 2026-12-15
 

@@ -6,8 +6,6 @@ name: macOS install
 
 on:
   workflow_dispatch:
-  push:
-    branches: [macos-support]
   pull_request:
     paths:
       - install.sh
