@@ -162,6 +162,47 @@ def test_the_file_is_written_new_every_time_and_not_opened_in_tests(tmp_path):
     assert Path(second["path"]).read_bytes() == Path(first["path"]).read_bytes()
 
 
+def test_molecules_alone_are_drawn_without_arrow_plus_or_scheme():
+    import xml.etree.ElementTree as ET
+
+    text = cdxml.render_molecules([ALDEHYDE])
+    root = ET.fromstring(text)
+    assert root.find(".//arrow") is None and root.find(".//scheme") is None
+    assert [el.tag for el in root.find("page")] == ["fragment"]
+    assert read_back(text) == ["O=Cc1ccccc1"]
+
+    several = cdxml.render_molecules([ALDEHYDE, ALCOHOL, CHLORIDE])
+    root = ET.fromstring(several)
+    assert root.find(".//arrow") is None and root.find(".//scheme") is None
+    assert not [t for t in root.iter("t") if "".join(t.itertext()) == "+"]
+    assert read_back(several) == sorted(["O=Cc1ccccc1", "OCc1ccccc1", "ClCc1ccccc1"])
+    boxes = sorted(Doc(several).box(f) for f in root.iter("fragment"))
+    assert all(a[2] < b[0] for a, b in zip(boxes, boxes[1:]))     # side by side, apart
+
+
+def test_many_molecules_alone_wrap_onto_rows():
+    doc = Doc(cdxml.render_molecules([BIARYL] * 12))
+    tops = {round(doc.box(f)[1]) for f in doc.root.iter("fragment")}
+    assert len(tops) > 1
+    assert max(doc.box(f)[2] for f in doc.root.iter("fragment")) <= cdxml.SLIDE_WIDTH
+
+
+def test_molecules_alone_get_their_own_file_name(tmp_path):
+    result = recognition.reaction_to_chemdraw([], molecules=[ALDEHYDE, "junk"], folder=tmp_path,
+                                              now=lambda: NOW)
+    assert Path(result["path"]) == tmp_path / "molecule_2026-11-24_150405.cdxml"
+    assert "1 structure(s) could not be read" in result["message"]
+    root = Doc(Path(result["path"]).read_text(encoding="utf-8")).root
+    assert root.find(".//arrow") is None
+
+
+def test_the_host_operation_draws_molecules_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(recognition, "chemdraw_folder", lambda: tmp_path)
+    result = recognition.op_reaction_to_chemdraw({"steps": [], "molecules": [ALCOHOL]})
+    assert Path(result["path"]).name.startswith("molecule_")
+    assert read_back(Path(result["path"]).read_text(encoding="utf-8")) == ["OCc1ccccc1"]
+
+
 def test_the_default_folder_is_in_the_users_temporary_folder():
     assert recognition.chemdraw_folder() == Path(tempfile.gettempdir()) / "ChemLinker"
 

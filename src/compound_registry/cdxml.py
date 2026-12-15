@@ -94,7 +94,7 @@ from rdkit.Chem import rdDepictor
 from .route_model import Participant, Route, Step, Text
 from .routes import read_molfile
 
-__all__ = ["render_route", "render_reaction", "ReactionStep", "ACS_1996", "BOND_LENGTH", "MAX_ROW_WIDTH", "MAX_LINE_WIDTH", "SLIDE_WIDTH",
+__all__ = ["render_route", "render_reaction", "render_molecules", "ReactionStep", "ACS_1996", "BOND_LENGTH", "MAX_ROW_WIDTH", "MAX_LINE_WIDTH", "SLIDE_WIDTH",
            "SLIDE_HEIGHT", "SLIDE_MARGIN", "text_width",
            "formula_runs"]
 
@@ -135,6 +135,7 @@ _OVER_GAP = 8.0               # arrow line -> bottom of the structures drawn ove
 _BELOW_FIRST = 14.0           # arrow line -> baseline of the first text below
 _GAP_PLUS = 9.0               # molecule <-> "+"
 _GAP_ARROW = 12.0             # molecule <-> arrow
+_GAP_APART = 36.0             # molecule <-> molecule drawn alone (no "+")
 _ROW_GAP = 26.0
 _LABEL_GAP = 5.0              # drawing -> top of its label
 _FRAGMENT_GAP = 7.0           # between the fragments of one compound (salts)
@@ -891,6 +892,34 @@ def render_reaction(steps: "list[ReactionStep] | tuple[ReactionStep, ...]") -> s
         only = products[0] if len(products) == 1 else None
         last = only if isinstance(only, _Compound) else None
     return _document(rows, parts)
+
+
+class _Space(_Item):
+    """Empty room between molecules drawn alone (no "+": they are no reaction)."""
+
+    def __init__(self) -> None:
+        super().__init__(width=max(_GAP_APART - 2 * _GAP_PLUS, 0.0))
+
+    def emit(self, doc: _Doc, x: float, line: float) -> None:
+        self.ids = []
+
+
+def render_molecules(molfiles: "list[str] | tuple[str, ...]") -> str:
+    """The CDXML document (text) of molecules drawn alone: side by side, a
+    new row whenever the next one would not fit the slide, with no arrow, no
+    "+" and no reaction scheme, so ChemDraw reads them as separate
+    structures. Pure and deterministic. A molfile that cannot be read is
+    written as "?"."""
+    rows: list[_Row] = []
+    for molfile in molfiles:
+        compound = _Compound(Participant(key=f"mf:{molfile}", molfile=molfile, name="?",
+                                         label=None))
+        if rows and rows[-1].width + rows[-1].extra_width([_Space(), compound]) <= MAX_ROW_WIDTH:
+            rows[-1].add([_Space(), compound])
+        else:
+            rows.append(_Row())
+            rows[-1].add([compound])
+    return _document(rows, [])
 
 
 def _document(rows: list[_Row], parts: list[_StepParts]) -> str:

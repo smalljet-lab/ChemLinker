@@ -106,6 +106,7 @@ describe("constants mirrored from src/compound_registry/protocol.py", () => {
         "EXTENSION_ID",
         "HOST_NAME",
         "MAX_CHEMDRAW_CONDITION_LINES",
+        "MAX_CHEMDRAW_MOLECULES",
         "MAX_CHEMDRAW_STEPS",
         "MAX_CHEMDRAW_STEP_MOLECULES",
         "MAX_DESCRIBE_STRUCTURES",

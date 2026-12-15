@@ -14,6 +14,11 @@ number.
   a path from the Explorer address bar, press **Add folder** or Enter). Each
   change is saved at once and a new folder is checked right away. No folder
   is set by default. The settings stay open while you add folders.
+- **A single captured molecule opens in ChemDraw on its own.** In Capture
+  reaction, **Open in ChemDraw** no longer asks you to make a molecule a
+  reactant or product first: when there is no reaction step (you chose
+  **A single molecule**, or no molecule has a role), the molecules are drawn
+  side by side without an arrow, in a file named `molecule_<time>.cdxml`.
 
 ## [0.16.0] - 2026-12-14
 

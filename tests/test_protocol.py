@@ -701,8 +701,24 @@ def step(**changes) -> dict:
 def test_reaction_to_chemdraw_minimal_fills_the_optional_lists():
     r = parse_request(capture("reaction_to_chemdraw", steps=[step()]))
     assert r.params == {"steps": [{"reactants": [MOLFILE], "agents": [], "products": [MOLFILE],
-                                   "conditions": []}]}
+                                   "conditions": []}], "molecules": []}
     assert list(r.params["steps"][0]) == list(protocol.CHEMDRAW_STEP_KEYS)
+
+
+def test_reaction_to_chemdraw_molecules_alone():
+    r = parse_request(capture("reaction_to_chemdraw", molecules=[MOLFILE]))
+    assert r.params == {"steps": [], "molecules": [MOLFILE]}
+    most = protocol.MAX_CHEMDRAW_MOLECULES
+    assert len(parse_request(capture("reaction_to_chemdraw",
+                                     molecules=[MOLFILE] * most)).params["molecules"]) == most
+    rejected(capture("reaction_to_chemdraw", molecules=[MOLFILE] * (most + 1)))
+    for bad in ([], None, MOLFILE, [None], [7], ["  \n "], ["a\x01b"],
+                ["x" * (MAX_STRUCTURE_CHARS + 1)], [{"molfile": MOLFILE}]):
+        rejected(capture("reaction_to_chemdraw", molecules=bad))
+    # Exactly one of the two.
+    rejected(capture("reaction_to_chemdraw", steps=[step()], molecules=[MOLFILE]))
+    err = rejected(capture("reaction_to_chemdraw", molecules=[MOLFILE, "secret\x02text"]))
+    assert "molecules[1]" in err.message and "secret" not in err.message
 
 
 def test_reaction_to_chemdraw_full():

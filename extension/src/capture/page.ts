@@ -849,7 +849,10 @@ export function mountCapturePage(deps: CapturePageDeps): CapturePageHandle {
     chemdrawBusy = true;
     chemdrawNote = { kind: "info", text: "Writing the ChemDraw file…" };
     rerender();
-    const reply = await client.request("reaction_to_chemdraw", { steps: request.steps });
+    const reply = await client.request(
+      "reaction_to_chemdraw",
+      request.molecules !== undefined ? { molecules: request.molecules } : { steps: request.steps },
+    );
     chemdrawBusy = false;
     if (destroyed) return;
     // Molecules in no step are not part of a reaction, so they are not in the file: say so.

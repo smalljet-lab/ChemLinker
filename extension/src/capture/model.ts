@@ -14,6 +14,7 @@
 
 import {
   MAX_CHEMDRAW_CONDITION_LINES,
+  MAX_CHEMDRAW_MOLECULES,
   MAX_CHEMDRAW_STEP_MOLECULES,
   MAX_CHEMDRAW_STEPS,
   MAX_REACTION_TEXT,
@@ -293,13 +294,18 @@ export function copyAllText(model: Model): string {
 }
 
 /** `leftOut`: how many molecules are in no step that is drawn, and so are not in the file. */
-export type ChemdrawRequest = { ok: true; steps: ChemdrawStep[]; leftOut: number } | { ok: false; problem: string };
+export type ChemdrawRequest =
+  | { ok: true; steps: ChemdrawStep[]; molecules?: undefined; leftOut: number }
+  | { ok: true; molecules: string[]; steps?: undefined; leftOut: 0 }
+  | { ok: false; problem: string };
 
 /**
- * The steps as `reaction_to_chemdraw` takes them, from the current state.
- * Steps without reactants and products are left out, and so are molecules
- * that are in no step (`leftOut` counts them). Anything the host would refuse
- * is reported in plain words instead of being sent.
+ * What `reaction_to_chemdraw` takes, from the current state: the steps, or,
+ * when no step has a reactant or a product (a single molecule captured), every
+ * molecule alone, with no arrow. Steps without reactants and products are left
+ * out, and so are molecules that are in no step when there are steps
+ * (`leftOut` counts them). Anything the host would refuse is reported in plain
+ * words instead of being sent.
  */
 export function chemdrawRequest(model: Model): ChemdrawRequest {
   const steps: ChemdrawStep[] = [];
@@ -332,15 +338,19 @@ export function chemdrawRequest(model: Model): ChemdrawRequest {
     for (const role of ROLES) for (const key of step[LIST_OF[role]]) drawn.add(key);
   }
   if (steps.length === 0) {
+    // No reaction (the result of "A single molecule", or nobody was given a role): the molecules go alone, with no arrow.
     if (model.molecules.length === 0) return { ok: false, problem: "There is no molecule to draw." };
-    // ChemDraw gets a reaction; a molecule alone (the result of "A single molecule") has no place in one yet.
-    return {
-      ok: false,
-      problem:
-        model.molecules.length === 1
-          ? "ChemDraw gets a reaction. To open this molecule there, give it the role Reactant or Product first (the Role box on its card)."
-          : "ChemDraw gets a reaction. Give at least one molecule the role Reactant or Product first (the Role box on its card).",
-    };
+    if (model.molecules.length > MAX_CHEMDRAW_MOLECULES) {
+      return { ok: false, problem: `There are more than ${MAX_CHEMDRAW_MOLECULES} molecules. Remove some first.` };
+    }
+    const molecules: string[] = [];
+    for (const m of model.molecules) {
+      if (m.molfile === null || m.molfile.trim() === "") {
+        return { ok: false, problem: `Molecule ${m.n} has no structure. Edit it or remove it first.` };
+      }
+      molecules.push(m.molfile);
+    }
+    return { ok: true, molecules, leftOut: 0 };
   }
   if (steps.length > MAX_CHEMDRAW_STEPS) {
     return { ok: false, problem: `There are more than ${MAX_CHEMDRAW_STEPS} steps. Remove some first.` };

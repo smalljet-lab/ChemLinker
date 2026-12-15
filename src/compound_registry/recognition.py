@@ -26,9 +26,10 @@ Parts
   the warnings (:func:`structure_warnings`) and has every molecule drawn
   (``depiction.py``: the shape of the picture, wedges that agree with the
   SMILES).
-* **ChemDraw.** :func:`reaction_to_chemdraw` writes the (edited) reaction as a
-  ChemDraw document into the user's temporary folder and opens it the way the
-  route feature does.
+* **ChemDraw.** :func:`reaction_to_chemdraw` writes the (edited) reaction, or
+  molecules alone when there is no reaction step (a single captured
+  molecule), as a ChemDraw document into the user's temporary folder and
+  opens it the way the route feature does.
 
 SMILES or molfile? (measured, Phase 0 test set, 2026-11-24)
 -----------------------------------------------------------
@@ -1299,25 +1300,33 @@ def _open_file(path: str, opener: Callable[[str], None] | None) -> tuple[bool, s
     return True, None
 
 
-def reaction_to_chemdraw(steps: Sequence[dict[str, Any]], *, folder: Path | None = None,
+def reaction_to_chemdraw(steps: Sequence[dict[str, Any]], *,
+                         molecules: Sequence[str] = (), folder: Path | None = None,
                          opener: Callable[[str], None] | None = None,
                          now: Callable[[], datetime] = datetime.now) -> dict[str, Any]:
     """``reaction_to_chemdraw``: write ``steps`` as a NEW ChemDraw document
     ``reaction_<local time>.cdxml`` in the user's temporary folder and ask the
-    system to open it. Returns ``{"path", "opened"}`` and ``"message"`` when
-    there is something to say."""
+    system to open it. Without steps, ``molecules`` (molfiles) are drawn
+    alone, with no arrow, as ``molecule_<local time>.cdxml``. Returns
+    ``{"path", "opened"}`` and ``"message"`` when there is something to say."""
     from . import cdxml
     from .routes import read_molfile
 
-    drawn = [cdxml.ReactionStep(tuple(step["reactants"]), tuple(step.get("agents") or ()),
-                                tuple(step["products"]), tuple(step.get("conditions") or ()))
-             for step in steps]
-    unreadable = sum(1 for step in drawn for molfile in step.reactants + step.agents + step.products
-                     if read_molfile(molfile) is None)
-    text = cdxml.render_reaction(drawn)
+    if steps:
+        drawn = [cdxml.ReactionStep(tuple(step["reactants"]), tuple(step.get("agents") or ()),
+                                    tuple(step["products"]), tuple(step.get("conditions") or ()))
+                 for step in steps]
+        molfiles = [m for step in drawn for m in step.reactants + step.agents + step.products]
+        text = cdxml.render_reaction(drawn)
+        kind = "reaction"
+    else:
+        molfiles = list(molecules)
+        text = cdxml.render_molecules(molfiles)
+        kind = "molecule"
+    unreadable = sum(1 for molfile in molfiles if read_molfile(molfile) is None)
 
     base = Path(folder) if folder is not None else chemdraw_folder()
-    stem = f"reaction_{now().strftime('%Y-%m-%d_%H%M%S')}"
+    stem = f"{kind}_{now().strftime('%Y-%m-%d_%H%M%S')}"
     path = None
     try:
         base.mkdir(parents=True, exist_ok=True)
@@ -1364,7 +1373,7 @@ def op_describe_structures(params: dict[str, Any]) -> dict[str, Any]:
 
 def op_reaction_to_chemdraw(params: dict[str, Any]) -> dict[str, Any]:
     with _chemistry:
-        return reaction_to_chemdraw(params["steps"])
+        return reaction_to_chemdraw(params["steps"], molecules=params.get("molecules") or ())
 
 
 #: Handlers of ``protocol.CAPTURE_OPS``: ``params -> result``. No registry.

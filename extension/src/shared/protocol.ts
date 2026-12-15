@@ -89,6 +89,8 @@ export const MAX_CHEMDRAW_STEPS = 12;
 export const MAX_CHEMDRAW_STEP_MOLECULES = 10;
 /** Per step; each line at most MAX_REACTION_TEXT characters. */
 export const MAX_CHEMDRAW_CONDITION_LINES = 20;
+/** `reaction_to_chemdraw`: at most this many `molecules` drawn alone. */
+export const MAX_CHEMDRAW_MOLECULES = 60;
 /**
  * The host answers `recognize` within RECOGNIZE_TIMEOUT_S (270 s in
  * protocol.py; loading the models can take minutes the first time); wait this
@@ -552,11 +554,21 @@ export interface ChemdrawStep {
   conditions?: string[] | null;
 }
 
-/** Write the steps as one ChemDraw file in the user's temporary folder and open it. */
-export interface ReactionToChemdrawParams {
-  /** 1 to MAX_CHEMDRAW_STEPS, drawn as consecutive steps. */
-  steps: ChemdrawStep[];
-}
+/**
+ * Write the steps, or molecules alone, as one ChemDraw file in the user's temporary folder and open it.
+ * Exactly one of `steps` and `molecules`.
+ */
+export type ReactionToChemdrawParams =
+  | {
+      /** 1 to MAX_CHEMDRAW_STEPS, drawn as consecutive steps. */
+      steps: ChemdrawStep[];
+      molecules?: never;
+    }
+  | {
+      /** 1 to MAX_CHEMDRAW_MOLECULES molfiles, drawn side by side with no arrow (no reaction). */
+      molecules: string[];
+      steps?: never;
+    };
 
 // ------------------------------------------------------------------ publication ("for_publi")
 // Contract: protocol.py, "Publication data". Keep both in step.

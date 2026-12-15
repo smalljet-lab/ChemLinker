@@ -1247,14 +1247,16 @@ describe("capture page: found in review", () => {
     expect(tag.getAttribute("title")).toContain("not the chance that the structure is right");
   });
 
-  it("single molecule: Open in ChemDraw says what to do", async () => {
-    const one = recognizeResult({ molecules: [recognizeResult().molecules[0]!], reactions: [], unassigned: [1], warnings: [] });
+  it("single molecule: Open in ChemDraw sends the molecule alone, with no step", async () => {
+    const first = recognizeResult().molecules[0]!;
+    const one = recognizeResult({ molecules: [first], reactions: [], unassigned: [1], warnings: [] });
     const ctx = await recognised(one);
     button(ctx.root, "Open in ChemDraw").click();
-    expect(ctx.client.callsOf("reaction_to_chemdraw")).toEqual([]);
-    const alert = ctx.root.querySelector('.result-head [role="alert"]')!.textContent!;
-    expect(alert).toContain("To open this molecule there, give it the role Reactant or Product first");
-    expect(alert).not.toContain("no reaction to draw");
+    expect(ctx.client.callsOf("reaction_to_chemdraw").map((c) => c.params)).toEqual([{ molecules: [first.molfile] }]);
+    ctx.client.last("reaction_to_chemdraw").resolve({ ok: true, result: { path: "C:\\Temp\\molecule.cdxml", opened: true } });
+    await settle();
+    expect(head(ctx.root)).toContain("Opened in ChemDraw. The file is C:\\Temp\\molecule.cdxml");
+    expect(head(ctx.root)).not.toContain("left out");
   });
 
   it("says how many molecules are not in the ChemDraw file", async () => {

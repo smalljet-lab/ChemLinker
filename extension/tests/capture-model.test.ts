@@ -20,6 +20,7 @@ import {
 } from "../src/capture/model";
 import {
   MAX_CHEMDRAW_CONDITION_LINES,
+  MAX_CHEMDRAW_MOLECULES,
   MAX_CHEMDRAW_STEP_MOLECULES,
   MAX_CHEMDRAW_STEPS,
   MAX_REACTION_TEXT,
@@ -333,10 +334,14 @@ describe("the request for ChemDraw", () => {
     expect(!request.ok && request.problem).toContain("Molecule 6 has no structure");
   });
 
-  it("says so when there is nothing to draw", () => {
+  it("without a reaction step, sends every molecule alone", () => {
     const m = modelFromResult(recognizeResult({ reactions: [] }));
+    // Molecule 6 of the fixture has no structure.
     const request = chemdrawRequest(m);
-    expect(!request.ok && request.problem).toContain("Give at least one molecule the role Reactant or Product first");
+    expect(!request.ok && request.problem).toBe("Molecule 6 has no structure. Edit it or remove it first.");
+    removeMolecule(m, "m6");
+    expect(chemdrawRequest(m)).toEqual({ ok: true, molecules: m.molecules.map((x) => x.molfile), leftOut: 0 });
+    expect(m.molecules).toHaveLength(5);
   });
 
   it("refuses what the host would refuse: too many steps, molecules, lines, or a line that is too long", () => {
@@ -410,10 +415,18 @@ describe("found in review", () => {
     expect(partly.ok && partly.leftOut).toBe(1);
   });
 
-  it("a single molecule cannot go to ChemDraw without a role, and the message says how", () => {
-    const one = modelFromResult(recognizeResult({ molecules: [recognizeResult().molecules[0]!], reactions: [], unassigned: [1] }));
-    const request = chemdrawRequest(one);
-    expect(!request.ok && request.problem).toContain("To open this molecule there, give it the role Reactant or Product first");
+  it("a single molecule goes to ChemDraw alone, without a role", () => {
+    const first = recognizeResult().molecules[0]!;
+    const one = modelFromResult(recognizeResult({ molecules: [first], reactions: [], unassigned: [1] }));
+    expect(chemdrawRequest(one)).toEqual({ ok: true, molecules: [first.molfile], leftOut: 0 });
+    // Once it has a role, it is a reaction again.
+    place(one, one.molecules[0]!.key, null, { step: "new", role: "product" });
+    const asStep = chemdrawRequest(one);
+    expect(asStep.ok && asStep.steps).toHaveLength(1);
+    expect(asStep.ok && asStep.molecules).toBeUndefined();
+    const crowded = modelFromResult(recognizeResult({ molecules: [first], reactions: [], unassigned: [1] }));
+    for (let i = 0; i < MAX_CHEMDRAW_MOLECULES; i++) addMolecule(crowded, MOLFILE_B, { smiles: "CN", warnings: [] });
+    expect(chemdrawRequest(crowded)).toMatchObject({ ok: false, problem: expect.stringContaining(`more than ${MAX_CHEMDRAW_MOLECULES} molecules`) });
     const none = modelFromResult(recognizeResult({ molecules: [], reactions: [], unassigned: [] }));
     const empty = chemdrawRequest(none);
     expect(!empty.ok && empty.problem).toBe("There is no molecule to draw.");

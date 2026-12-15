@@ -286,7 +286,9 @@ How to use it:
    in the picture and a card with the redrawn structure, its SMILES and
    warnings. **Edit** corrects a structure in the built-in editor; role and
    step of each molecule and the text at the arrow can be changed.
-5. **Copy** a SMILES, **Copy all**, or **Open in ChemDraw**.
+5. **Copy** a SMILES, **Copy all**, or **Open in ChemDraw**. A single
+   molecule (or molecules without a role) opens in ChemDraw on its own,
+   without an arrow.
 
 To take the picture the extension has the permission `activeTab`: it may
 photograph the tab you are looking at, only at the moment you choose

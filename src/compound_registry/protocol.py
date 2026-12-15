@@ -239,8 +239,10 @@ Operations
               entry is ``{"smiles": null, "warnings": ["unparsable"]}``. No
               registry needed.
 
-``reaction_to_chemdraw`` params: ``steps`` (required: a list of 1 to
-              :data:`MAX_CHEMDRAW_STEPS` steps; see "Capture reaction").
+``reaction_to_chemdraw`` params: exactly one of ``steps`` (a list of 1 to
+              :data:`MAX_CHEMDRAW_STEPS` steps) and ``molecules`` (a list
+              of 1 to :data:`MAX_CHEMDRAW_MOLECULES` molfiles, drawn alone,
+              without an arrow); see "Capture reaction".
               result: ``{"path", "opened", "message"?}``: the ChemDraw file
               (CDXML) written into the user's temporary folder, whether the
               PC was asked to open it, and, when not, why. No registry
@@ -820,8 +822,12 @@ step is an object with exactly these keys::
      "agents":     [molfile, ...],   # optional (default []): drawn over the arrow
      "conditions": [text, ...]}      # optional (default []): lines written at the arrow
 
-A step needs at least one reactant or product. A molfile is non-blank text of
-at most :data:`MAX_STRUCTURE_CHARS` characters. A condition line is one line
+A step needs at least one reactant or product. Instead of ``steps`` the
+request may give ``molecules``: a list of 1 to :data:`MAX_CHEMDRAW_MOLECULES`
+molfiles, drawn side by side as separate structures, with no arrow and no
+reaction (the capture of "A single molecule", or molecules the user gave no
+role). Exactly one of ``steps`` and ``molecules`` is given. A molfile is
+non-blank text of at most :data:`MAX_STRUCTURE_CHARS` characters. A condition line is one line
 of at most :data:`MAX_REACTION_TEXT` characters without control characters;
 it is trimmed and blank lines are dropped; at most
 :data:`MAX_CHEMDRAW_CONDITION_LINES` lines per step. The result's ``path`` is
@@ -1138,7 +1144,7 @@ __all__ = [
     "CAPTURE_OPS", "MAX_IMAGE_BASE64_CHARS", "MIN_IMAGE_SIDE", "MAX_IMAGE_SIDE",
     "RECOGNITION_MODES", "RECOGNITION_STATES", "RECOGNIZE_TIMEOUT_S",
     "MAX_RECOGNITION_MOLECULES", "MOLECULE_WARNING_CODES", "STRUCTURE_WARNING_CODES",
-    "RECOGNITION_WARNING_CODES", "MAX_DESCRIBE_STRUCTURES", "MAX_CHEMDRAW_STEPS",
+    "RECOGNITION_WARNING_CODES", "MAX_DESCRIBE_STRUCTURES", "MAX_CHEMDRAW_STEPS", "MAX_CHEMDRAW_MOLECULES",
     "MAX_CHEMDRAW_STEP_MOLECULES", "MAX_CHEMDRAW_CONDITION_LINES", "CHEMDRAW_STEP_KEYS",
     "CONFIRM_KEYS", "SOURCE", "ProtocolError", "Request", "parse_request", "ok_response", "error_response",
     "is_safe_url",
@@ -1228,6 +1234,8 @@ MAX_DESCRIBE_STRUCTURES = 50
 MAX_CHEMDRAW_STEPS = 12
 MAX_CHEMDRAW_STEP_MOLECULES = 10     # per list: reactants, agents, products
 MAX_CHEMDRAW_CONDITION_LINES = 20    # per step
+#: ``reaction_to_chemdraw``: at most this many ``molecules`` drawn alone.
+MAX_CHEMDRAW_MOLECULES = 60
 CHEMDRAW_STEP_KEYS = ("reactants", "agents", "products", "conditions")
 
 #: ``set_reaction``: limits of the ``reaction`` object (see "Reactions").
@@ -2176,6 +2184,17 @@ def _params_describe_structures(p: _Params) -> dict[str, Any]:
     return {"structures": out}
 
 
+def _chemdraw_molfile(p: _Params, molfile: object, spot: str) -> None:
+    if not isinstance(molfile, str):
+        raise p.fail(f"'{spot}' must be text (a molfile).")
+    if len(molfile) > MAX_STRUCTURE_CHARS:
+        raise p.fail(f"'{spot}' is too long (limit {MAX_STRUCTURE_CHARS} characters).")
+    if _has_control(molfile, allow_newlines=True):
+        raise p.fail(f"'{spot}' contains control characters.")
+    if not molfile.strip():
+        raise p.fail(f"'{spot}' is blank.")
+
+
 def _chemdraw_step(p: _Params, value: object, where: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise p.fail(f"'{where}' must be an object.")
@@ -2194,15 +2213,7 @@ def _chemdraw_step(p: _Params, value: object, where: str) -> dict[str, Any]:
         if len(items) > MAX_CHEMDRAW_STEP_MOLECULES:
             raise p.fail(f"'{where}.{key}' has more than {MAX_CHEMDRAW_STEP_MOLECULES} items.")
         for index, molfile in enumerate(items):
-            spot = f"{where}.{key}[{index}]"
-            if not isinstance(molfile, str):
-                raise p.fail(f"'{spot}' must be text (a molfile).")
-            if len(molfile) > MAX_STRUCTURE_CHARS:
-                raise p.fail(f"'{spot}' is too long (limit {MAX_STRUCTURE_CHARS} characters).")
-            if _has_control(molfile, allow_newlines=True):
-                raise p.fail(f"'{spot}' contains control characters.")
-            if not molfile.strip():
-                raise p.fail(f"'{spot}' is blank.")
+            _chemdraw_molfile(p, molfile, f"{where}.{key}[{index}]")
         out[key] = list(items)
     if not out["reactants"] and not out["products"]:
         raise p.fail(f"'{where}' needs at least one reactant or product.")
@@ -2229,14 +2240,20 @@ def _chemdraw_step(p: _Params, value: object, where: str) -> dict[str, Any]:
 
 
 def _params_reaction_to_chemdraw(p: _Params) -> dict[str, Any]:
-    p.seen.add("steps")
-    value = p.raw.get("steps")
-    if value is None:
-        raise p.fail("'steps' is required.")
+    p.seen.update(("steps", "molecules"))
+    value, molecules = p.raw.get("steps"), p.raw.get("molecules")
+    if (value is None) == (molecules is None):
+        raise p.fail("Give exactly one of 'steps' and 'molecules'.")
+    if molecules is not None:
+        if not isinstance(molecules, list) or not 1 <= len(molecules) <= MAX_CHEMDRAW_MOLECULES:
+            raise p.fail(f"'molecules' must be a list of 1 to {MAX_CHEMDRAW_MOLECULES} molfiles.")
+        for index, molfile in enumerate(molecules):
+            _chemdraw_molfile(p, molfile, f"molecules[{index}]")
+        return {"steps": [], "molecules": list(molecules)}
     if not isinstance(value, list) or not 1 <= len(value) <= MAX_CHEMDRAW_STEPS:
         raise p.fail(f"'steps' must be a list of 1 to {MAX_CHEMDRAW_STEPS} steps.")
     return {"steps": [_chemdraw_step(p, step, f"steps[{index}]")
-                      for index, step in enumerate(value)]}
+                      for index, step in enumerate(value)], "molecules": []}
 
 
 _PARAM_READERS = {
