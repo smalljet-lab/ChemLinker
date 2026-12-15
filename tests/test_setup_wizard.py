@@ -297,7 +297,7 @@ def test_normalise_folder(tmp_path, monkeypatch):
 
 def test_id_format_for_prefix():
     assert id_format_for_prefix(" ABC ") == "ABC{core:06d}_{stereo:02d}_{batch:03d}"
-    assert id_format_for_prefix("lem") == "LEM{core:06d}_{stereo:02d}_{batch:03d}"
+    assert id_format_for_prefix("pet") == "PET{core:06d}_{stereo:02d}_{batch:03d}"
     for wrong in ("", "AB", "ABCD", "A{B}", "A/B", "AB1", "A B", "ÄBC", "LAB-"):
         with pytest.raises(RegistryError) as info:
             id_format_for_prefix(wrong)
@@ -480,11 +480,11 @@ def test_declining_the_creation_asks_for_the_folder_again(tmp_path, target, root
 def test_folder_and_prefix_are_asked_again_until_usable(tmp_path, target, root):
     home = tmp_path / "data"
     run = Run(target, root, "relative/folder", str(home), "y", "A/B", "", "abcd",
-              "lem", "n", "XYZ", "", "", "", "")
+              "pet", "n", "XYZ", "", "", "", "")
     assert run() == 0
     assert "must be an absolute path" in run.text
     assert run.text.count("exactly three capital letters") == 3      # A/B, empty, abcd
-    assert run.script.asked("IDs will look like LEM000001_01_001")   # small letters; declined
+    assert run.script.asked("IDs will look like PET000001_01_001")   # small letters; declined
     assert run.script.asked("IDs will look like XYZ000001_01_001")
     location = install_host.locate_registry(home)
     assert location.exists and location.config.id_format == "XYZ{core:06d}_{stereo:02d}_{batch:03d}"

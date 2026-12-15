@@ -316,7 +316,7 @@ def id_format_for_prefix(prefix: str) -> str:
     text = (prefix or "").strip().upper()
     if not re.fullmatch(r"[A-Z]{3}", text):
         raise RegistryError("The first three letters of the IDs must be exactly three capital "
-                            f"letters from A to Z (for example PET or LEM), got {prefix!r}.",
+                            f"letters from A to Z (for example PET), got {prefix!r}.",
                             code="invalid_argument")
     return f"{text}{{core:06d}}_{{stereo:02d}}_{{batch:03d}}"
 
@@ -703,7 +703,7 @@ def _decide_creation(options: Options, env: Environment, plan: _Plan,
         say("your initials: PET gives PET000001_01_001 (compound 1, stereo variant 1, batch 1).")
         say("The letters can NEVER be changed once the registry exists.")
         while True:
-            prefix = _ask(env, "First three letters of the compound IDs (A-Z, e.g. PET or LEM): ")
+            prefix = _ask(env, "First three letters of the compound IDs (A-Z, e.g. PET): ")
             try:
                 fmt = _checked_format(id_format_for_prefix(prefix))
             except RegistryError as exc:

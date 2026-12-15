@@ -135,49 +135,114 @@ Finally, reload the ELN tabs that are open.
 
 ## Install on a Mac
 
-You need a Mac with Apple silicon (M1 or newer) and macOS 14 (Sonoma) or
-newer. To check: Apple menu, **About This Mac**: the line **Chip** says
-"Apple M..." and **macOS** gives the version.
+### Before you start (Mac)
 
-1. **Get the project folder.** Download **Source code (zip)** of the newest
-   release from <https://github.com/smalljet-lab/ChemLinker/releases>. The
-   Finder unpacks it in Downloads. Move the folder to your home folder (the
-   one with the house icon) and call it `ChemLinker`.
-   - Do not leave it in Downloads, Desktop or Documents. macOS protects these
-     folders, and the browser may then not be allowed to start the registry
-     program. Desktop and Documents may also be synced to iCloud.
-   - The same goes for the data folder: keep the default (`CompoundRegistry`
-     in your home folder) or choose another folder outside these three.
-2. **Run the installer in Terminal.** Open Terminal (Applications,
-   Utilities), type `cd ` (with a space after it), drag the `ChemLinker`
-   folder from the Finder into the Terminal window, press Return, then type:
+- **A Mac with Apple silicon and macOS 14 (Sonoma) or newer.** Check under
+  Apple menu, **About This Mac**: the line **Chip** must say "Apple M1" or
+  newer, and **macOS** must be 14 or higher. A Mac with an Intel processor
+  cannot run ChemLinker.
+- **Google Chrome, or Firefox ESR.** Ordinary Firefox does not keep an
+  extension that Mozilla has not signed, so it forgets ChemLinker at every
+  restart. Chrome is the simplest choice. Firefox ESR for Mac is on
+  <https://www.mozilla.org/firefox/enterprise/>.
+- **About 4 GB free on the disk** if you want ChemResolver ("Capture
+  reaction"); about 1 GB without it.
+
+### 1. Get the project folder (Mac)
+
+1. Open the Releases page, <https://github.com/smalljet-lab/ChemLinker/releases>,
+   and under the newest release (0.18.0 or newer) click **Source code (zip)**.
+   Safari unpacks it in Downloads into a folder such as `ChemLinker-0.18.0`
+   (if you see only the `.zip` file, double-click it).
+2. Rename the folder to `ChemLinker`.
+3. Move it to your home folder: in the Finder choose **Go**, **Home**
+   (Shift-Command-H) and drag the folder there.
+
+The program runs from this folder. If you move or delete it later, the browser
+no longer finds the program and you have to run the installer again. Do not
+keep it in Downloads, Desktop or Documents: macOS protects these folders, so
+the browser may not be allowed to start the program, and Desktop and
+Documents may be synced to iCloud.
+
+### 2. Run the installer (Mac)
+
+1. Open Terminal (in the Finder: **Applications**, **Utilities**, **Terminal**).
+2. Type `cd ` (with a space after it), drag the `ChemLinker` folder from the
+   Finder into the Terminal window and press Return.
+3. Type the following and press Return:
 
    ```
    sh install.sh
    ```
 
-   The questions are the same as on Windows (see
-   [Run the installer](#2-run-the-installer)). If uv is missing, the installer
-   offers to install it. The MestReNova question is not asked.
-   ChemResolver ("Capture reaction") can be installed on a Mac like on
-   Windows.
-3. **Load the extension** as on Windows (see
-   [Load the extension in the browser](#3-load-the-extension-in-the-browser)):
-   the `.xpi` in Firefox ESR, or the `chrome-extension` folder in Chrome. In
-   the Finder, the project folder is the `ChemLinker` folder in your home
-   folder. Firefox ESR for Mac is on
-   <https://www.mozilla.org/firefox/enterprise/>.
+The installer asks a few questions. Every question shows its default in
+brackets; press Return to accept it.
 
-What is different from Windows:
+If uv is not on the Mac yet, the installer first asks `Install uv now? [y/N]`.
+Type `y` and press Return.
+
+Then the questions come in this order:
+
+1. **Data folder.** The folder for your registry database, its backups and the
+   compound files. Press Return for the default, `CompoundRegistry` in your
+   home folder. Do not choose a folder in Desktop, Documents, Downloads,
+   iCloud Drive, Dropbox or on a network drive.
+   - For a first installation the installer asks
+     `Create a new, empty registry?`: answer `y`.
+   - It then asks for the **first three letters of the compound IDs**: three
+     letters from A to Z, for example your initials (`PET` gives
+     `PET000001_01_001`). They can never be changed afterwards.
+2. **Browser.** `chrome`, `firefox` or `both`.
+3. **ELN address.** Press Return for the default, or type the address of your
+   own Sciformation.
+4. **ChemResolver.** `Install ChemResolver (about 2.8 GB)?` Answer `y` if you
+   want **Capture reaction**, which reads a drawn reaction scheme from the
+   screen. It can also be added later with
+   `.venv/bin/compound-registry install-recognition` in the project folder.
+5. **Continue?** The installer shows what it will do; press Return. Nothing
+   has been changed before this point.
+
+The installation takes a few minutes, longer with ChemResolver (most of its
+2.8 GB is downloaded now). It ends with a list headed `What to do now:` that
+names the exact files for the next step.
+
+### 3. Load the extension in the browser (Mac)
+
+**Chrome.** Open `chrome://extensions`, switch on **Developer mode** (top
+right), click **Load unpacked**, press Shift-Command-H to go to your home
+folder, open `ChemLinker` and choose the folder `chrome-extension`.
+
+**Firefox ESR.** Open `about:config`, accept the warning and set
+`xpinstall.signatures.required` to `false` (once). Then open `about:addons`,
+click the gear menu, choose **Install Add-on From File...** and pick
+`ChemLinker/extension/artifacts/chemlinker-<version>-firefox.xpi`.
+
+Finally, reload the ELN tabs that are open.
+
+### 4. Check that it works (Mac)
+
+1. Open an experiment in the ELN. A small button labelled **ID** appears on
+   the page; click it to open the panel, which shows one card per product.
+   [First use](#first-use) explains the rest.
+2. If you installed ChemResolver: click the ChemLinker button in the browser's
+   toolbar and choose **Capture reaction** (or press **Option+Shift+R**).
+   The first capture after starting the browser takes about half a minute,
+   while ChemResolver loads.
+
+If the panel says it cannot reach the registry program, check that the
+`ChemLinker` folder is directly in your home folder, run `sh install.sh`
+again, and quit and restart the browser.
+
+### What is different from Windows
 
 - **Not available:** names from ChemDraw (type or paste a name instead), the
   MestReNova add-on, and the other functions that control ChemDraw or Word
   directly. Synthesis routes are still written as ChemDraw files (`.cdxml`)
   into the compound's folder, and the Mac opens them with ChemDraw if it is
   installed.
-- The keyboard shortcut for **Capture reaction** is **Option+Shift+R**.
-- To update, close the browsers, then run `sh update.sh` in Terminal in the
-  project folder.
+- **Update:** quit the browsers, open Terminal in the project folder (steps 1
+  and 2 of [Run the installer](#2-run-the-installer-mac)) and type
+  `sh update.sh`.
 - "Chrome" means Google Chrome. Chromium, Edge and Brave are not set up.
 
 Linux uses the same `sh install.sh`, but it is not tested. A Firefox
