@@ -116,13 +116,19 @@ def test_the_steps_fit_into_the_export_time_limit():
     assert total + 30 < protocol.EXPORT_SI_TIMEOUT_S
 
 
-def test_the_scripts_are_ascii_and_fit_a_command_line():
+def test_the_scripts_are_ascii_and_fit_a_command_line(tmp_path):
+    # .gitattributes checks *.ps1 out with CRLF, but a working copy may have LF:
+    # the command PowerShell receives must be the same either way
     for script in (si_office._RENDER_SCRIPT, si_office._EMBED_SCRIPT, si_office._WORD_CLEANUP):
         raw = script.read_bytes()
         raw.decode("ascii")
-        assert b"\r" not in raw
-        args = chemdraw.script_args("powershell.exe", script, ProgId="X")
-        assert args[-2] == "-EncodedCommand"
+        lf = raw.replace(b"\r\n", b"\n")
+        commands = []
+        for name, data in (("lf.ps1", lf), ("crlf.ps1", lf.replace(b"\n", b"\r\n"))):
+            (tmp_path / name).write_bytes(data)
+            commands.append(chemdraw.script_args("powershell.exe", tmp_path / name, ProgId="X"))
+        assert commands[0] == commands[1]
+        assert commands[0][-2] == "-EncodedCommand"
 
 
 # --------------------------------------------------------------------------- render_pdfs

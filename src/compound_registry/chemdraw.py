@@ -136,7 +136,9 @@ def script_args(shell: str, script: Path, **parameters: str) -> list[str]:
 
     The script's text travels as ``-EncodedCommand`` (base64 of UTF-16), so
     PowerShell's execution policy, which applies to script files only, cannot
-    block it. Standard input stays free for the script. Raises ``OSError``
+    block it. Standard input stays free for the script. The script is read with
+    universal newlines, so a CRLF checkout (``.gitattributes`` asks for one)
+    gives the same command as an LF copy. Raises ``OSError``
     when the script cannot be read or is too long for a command line."""
     text = script.read_text(encoding="utf-8-sig")
     command = "& {\n" + text + "\n}"
